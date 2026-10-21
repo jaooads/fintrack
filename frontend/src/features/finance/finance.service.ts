@@ -2,6 +2,7 @@ import { apiRequest } from '../../lib/api';
 import type {
   Category,
   DashboardSummary,
+  FinancialProjection,
   FinancialTransaction,
   FinancialType,
   TransactionFilters,
@@ -104,4 +105,9 @@ export async function deleteTransaction(transactionId: string, csrfToken: string
 
 export function getDashboard(month: string): Promise<DashboardSummary> {
   return apiRequest<DashboardSummary>(`/dashboard?month=${encodeURIComponent(month)}`);
+}
+
+export function getProjection(startMonth: string, months: number): Promise<FinancialProjection> {
+  const search = new URLSearchParams({ startMonth, months: String(months) });
+  return apiRequest<FinancialProjection>(`/projection?${search.toString()}`);
 }

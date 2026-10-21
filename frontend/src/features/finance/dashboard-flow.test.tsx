@@ -25,6 +25,7 @@ describe('dashboard financeiro', () => {
         });
       }
       if (path === '/api/dashboard?month=2026-10') return json(dashboardFixture());
+      if (path === '/api/projection?startMonth=2026-11&months=6') return json(projectionFixture());
       throw new Error(`Requisição inesperada: ${path}`);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -46,6 +47,13 @@ describe('dashboard financeiro', () => {
     expect(screen.getByText('Celular (1/10)')).toBeInTheDocument();
     expect(screen.getByText('Pendente')).toBeInTheDocument();
     expect(screen.getByText('R$ 1.800,00')).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Quando as contas vão aliviar?' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Celular.*termina.*200,00 por mês/ })).toHaveAttribute(
+      'href',
+      '/installments/purchase-a',
+    );
     expect(screen.getByRole('link', { name: /Ver detalhes do planejamento/ })).toHaveAttribute(
       'href',
       '/planning?month=2026-10',
@@ -110,6 +118,33 @@ function dashboardFixture() {
         category,
         createdAt: '',
         updatedAt: '',
+      },
+    ],
+  };
+}
+
+function projectionFixture() {
+  const months = ['2026-11', '2026-12', '2027-01', '2027-02', '2027-03', '2027-04'].map(
+    (month, index) => ({
+      month,
+      expectedIncome: 620_000,
+      recurringExpenses: 107_200,
+      installments: index < 2 ? 20_000 : 0,
+      totalCommitted: index < 2 ? 127_200 : 107_200,
+      estimatedAvailable: index < 2 ? 492_800 : 512_800,
+    }),
+  );
+  return {
+    startMonth: '2026-11',
+    endMonth: '2027-04',
+    months,
+    insights: [
+      {
+        type: 'INSTALLMENT_ENDS' as const,
+        month: '2026-12',
+        purchaseId: 'purchase-a',
+        description: 'Celular',
+        amountReleased: 20_000,
       },
     ],
   };

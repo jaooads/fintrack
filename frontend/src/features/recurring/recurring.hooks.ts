@@ -36,7 +36,7 @@ export function useSaveRecurring() {
       service.saveRecurring(input, session!.csrfToken, id),
     onSuccess: async (recurring) => {
       client.setQueryData(recurringKeys.detail(recurring.id), recurring);
-      await client.invalidateQueries({ queryKey: recurringKeys.all });
+      await client.invalidateQueries({ queryKey: ['finance'] });
     },
   });
 }
@@ -48,7 +48,7 @@ export function useSetRecurringActive() {
       service.setRecurringActive(id, active, session!.csrfToken),
     onSuccess: async (recurring) => {
       client.setQueryData(recurringKeys.detail(recurring.id), recurring);
-      await client.invalidateQueries({ queryKey: recurringKeys.all });
+      await client.invalidateQueries({ queryKey: ['finance'] });
     },
   });
 }
@@ -59,7 +59,7 @@ export function useDeleteRecurring() {
     mutationFn: (id: string) => service.deleteRecurring(id, session!.csrfToken),
     onSuccess: async (_data, id) => {
       client.removeQueries({ queryKey: recurringKeys.detail(id) });
-      await client.invalidateQueries({ queryKey: recurringKeys.all });
+      await client.invalidateQueries({ queryKey: ['finance'] });
     },
   });
 }

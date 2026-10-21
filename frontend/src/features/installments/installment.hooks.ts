@@ -30,7 +30,7 @@ export function useSavePurchase() {
       service.savePurchase(input, session!.csrfToken, id),
     onSuccess: async (purchase) => {
       client.setQueryData(installmentKeys.detail(purchase.id), purchase);
-      await client.invalidateQueries({ queryKey: installmentKeys.all });
+      await client.invalidateQueries({ queryKey: ['finance'] });
     },
   });
 }
@@ -42,7 +42,7 @@ export function useDeletePurchase() {
     mutationFn: (id: string) => service.deletePurchase(id, session!.csrfToken),
     onSuccess: async (_data, id) => {
       client.removeQueries({ queryKey: installmentKeys.detail(id) });
-      await client.invalidateQueries({ queryKey: installmentKeys.list });
+      await client.invalidateQueries({ queryKey: ['finance'] });
     },
   });
 }

@@ -24,3 +24,11 @@ export function formatMonth(month: string): string {
   );
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
+
+export function addMonths(month: string, offset: number): string {
+  const [year, monthNumber] = month.split('-').map(Number);
+  const target = new Date(Date.UTC(year, monthNumber - 1 + offset, 1));
+  return `${String(target.getUTCFullYear()).padStart(4, '0')}-${String(
+    target.getUTCMonth() + 1,
+  ).padStart(2, '0')}`;
+}

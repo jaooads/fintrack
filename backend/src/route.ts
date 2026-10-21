@@ -41,6 +41,9 @@ import {
   recurringParamsSchema,
   occurrenceQuerySchema,
 } from './modules/recurring/recurring.schemas';
+import { ProjectionController } from './modules/projection/projection.controller';
+import { projectionQuerySchema } from './modules/projection/projection.schemas';
+import { ProjectionService } from './modules/projection/projection.service';
 import { validateBody, validateParams, validateQuery } from './shared/http/validate';
 
 export function createRoutes(dataSource: DataSource) {
@@ -58,6 +61,9 @@ export function createRoutes(dataSource: DataSource) {
   const healthController = new HealthController(dataSource);
   const installmentController = new InstallmentController(new InstallmentService(dataSource));
   const recurringController = new RecurringController(recurringService);
+  const projectionController = new ProjectionController(
+    new ProjectionService(dataSource, recurringService),
+  );
 
   const authRateLimit = rateLimit({
     windowMs: 15 * 60 * 1_000,
@@ -155,6 +161,7 @@ export function createRoutes(dataSource: DataSource) {
   );
 
   routes.get('/dashboard', validateQuery(dashboardQuerySchema), dashboardController.show);
+  routes.get('/projection', validateQuery(projectionQuerySchema), projectionController.show);
 
   const installmentMutation = [enforceTrustedOrigin, requireCsrf(authService)];
   routes.get('/installment-purchases', installmentController.list);

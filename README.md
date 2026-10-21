@@ -6,7 +6,7 @@ próximos meses.
 
 ## Estado atual
 
-**Fase 6 — Dashboard financeiro completo**
+**Fase 7 — Projeção financeira**
 
 - React, TypeScript e Vite;
 - Express e TypeScript;
@@ -26,6 +26,8 @@ próximos meses.
 - agenda mensal prevista, calculada no backend sem gerar lançamentos antecipadamente;
 - planejamento mensal inspirado em planilha, separado em receitas, despesas fixas,
   parcelas, despesas variáveis e valor disponível;
+- projeção de 6 ou 12 meses com renda esperada, contas mensais, parcelas futuras e eventos
+  de quitação;
 - health check integrado entre frontend, API e banco.
 
 ## Autenticação
@@ -115,6 +117,7 @@ PATCH  /api/transactions/:id
 DELETE /api/transactions/:id
 
 GET /api/dashboard?month=AAAA-MM
+GET /api/projection?startMonth=AAAA-MM&months=6
 
 GET    /api/installment-purchases
 POST   /api/installment-purchases
@@ -149,8 +152,23 @@ parcelas do mês que ainda não foram pagas. **Guardado** corresponde às despes
 Uma parcela paga entra pela despesa criada no dia do pagamento. Uma parcela ainda pendente
 entra pelo vencimento; as duas fontes nunca são somadas para a mesma parcela. O resumo também
 mostra despesas por categoria, até oito compromissos do mês, saldo restante dos parcelamentos
-e os cinco lançamentos mais recentes. A projeção dos próximos meses permanece reservada para
-a Fase 7.
+e os cinco lançamentos mais recentes.
+
+## Regras da projeção financeira
+
+A projeção é calculada no backend e não cria registros futuros no banco. Ela aceita um mês
+inicial e um período de 1 a 24 meses; a interface oferece atalhos simples para 6 ou 12 meses.
+Cada mês apresenta renda esperada, contas mensais, parcelas, total comprometido e disponível
+estimado, sempre em centavos inteiros.
+
+Somente itens mensais ativos e marcados para projeção são considerados. Parcelas já pagas são
+ignoradas, inclusive quando foram quitadas antecipadamente. Gastos variáveis não entram porque
+seu valor futuro ainda é desconhecido. Ao encontrar a última parcela pendente de uma compra,
+o sistema informa deterministicamente o mês da quitação e o valor mensal que deixará de ficar
+comprometido.
+
+Essa é uma estimativa baseada nas regras atuais, não uma garantia de saldo bancário. Alterar
+um item mensal, parcelamento ou pagamento invalida a projeção exibida e força um novo cálculo.
 
 ## Regras dos parcelamentos
 
@@ -231,7 +249,7 @@ parcela é excluída da soma de variáveis, evitando contagem duplicada.
 
 Uma regra inativa não produz ocorrências. `includeInProjection: false` mantém a regra na
 agenda comum, mas a exclui de consultas com `projectionOnly=true`. Essa opção prepara os
-dados para a projeção financeira da Fase 7.
+dados para a projeção financeira sem remover o item do planejamento mensal.
 
 `GET /api/recurring-transactions/occurrences` aceita:
 

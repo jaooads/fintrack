@@ -9,6 +9,8 @@ export const financeKeys = {
   transactions: (filters: TransactionFilters) => ['finance', 'transactions', filters] as const,
   transaction: (id: string) => ['finance', 'transaction', id] as const,
   dashboard: (month: string) => ['finance', 'dashboard', month] as const,
+  projection: (startMonth: string, months: number) =>
+    ['finance', 'projection', startMonth, months] as const,
 };
 
 export function useCategories() {
@@ -34,6 +36,13 @@ export function useDashboard(month: string) {
   return useQuery({
     queryKey: financeKeys.dashboard(month),
     queryFn: () => financeService.getDashboard(month),
+  });
+}
+
+export function useProjection(startMonth: string, months: number) {
+  return useQuery({
+    queryKey: financeKeys.projection(startMonth, months),
+    queryFn: () => financeService.getProjection(startMonth, months),
   });
 }
 

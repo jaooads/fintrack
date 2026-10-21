@@ -41,3 +41,11 @@ export function dateInMonth(month: string, day: number): string {
   const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
   return `${month}-${String(Math.min(day, lastDay)).padStart(2, '0')}`;
 }
+
+export function addFinancialMonths(month: string, offset: number): string {
+  const [year, monthNumber] = month.split('-').map(Number);
+  const target = new Date(Date.UTC(year, monthNumber - 1 + offset, 1));
+  return `${String(target.getUTCFullYear()).padStart(4, '0')}-${String(
+    target.getUTCMonth() + 1,
+  ).padStart(2, '0')}`;
+}

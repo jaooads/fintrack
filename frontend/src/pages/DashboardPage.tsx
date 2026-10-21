@@ -2,8 +2,9 @@ import { Link, useSearchParams } from 'react-router-dom';
 
 import { ErrorState, LoadingState } from '../components/ui/PageState';
 import { useDashboard } from '../features/finance/finance.hooks';
+import { ProjectionPanel } from '../features/finance/ProjectionPanel';
 import type { DashboardSummary, FinancialTransaction } from '../features/finance/finance.types';
-import { currentMonth, formatFinancialDate, formatMonth } from '../utils/date';
+import { addMonths, currentMonth, formatFinancialDate, formatMonth } from '../utils/date';
 import { formatCurrency } from '../utils/money';
 
 export function DashboardPage() {
@@ -108,6 +109,8 @@ function DashboardContent({ dashboard }: { dashboard: DashboardSummary }) {
           note="Compras e gastos avulsos"
         />
       </section>
+
+      <ProjectionPanel startMonth={addMonths(dashboard.month, 1)} />
 
       <div className="mt-6 grid gap-5 xl:grid-cols-2">
         <CategoryBreakdown dashboard={dashboard} />

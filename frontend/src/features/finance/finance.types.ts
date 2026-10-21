@@ -77,3 +77,23 @@ export type DashboardSummary = {
   };
   recentTransactions: FinancialTransaction[];
 };
+
+export type FinancialProjection = {
+  startMonth: string;
+  endMonth: string;
+  months: Array<{
+    month: string;
+    expectedIncome: number;
+    recurringExpenses: number;
+    installments: number;
+    totalCommitted: number;
+    estimatedAvailable: number;
+  }>;
+  insights: Array<{
+    type: 'INSTALLMENT_ENDS';
+    month: string;
+    purchaseId: string;
+    description: string;
+    amountReleased: number;
+  }>;
+};
