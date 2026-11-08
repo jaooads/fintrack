@@ -16,11 +16,18 @@ export async function savePurchase(
   csrfToken: string,
   id?: string,
 ): Promise<InstallmentPurchase> {
+  const editableInput = {
+    description: input.description,
+    categoryId: input.categoryId,
+    totalAmount: input.totalAmount,
+    installmentCount: input.installmentCount,
+    firstDueDate: input.firstDueDate,
+  };
   const response = await apiRequest<{ purchase: InstallmentPurchase }>(
     `/installment-purchases${id ? `/${id}` : ''}`,
     {
       method: id ? 'PATCH' : 'POST',
-      body: JSON.stringify(input),
+      body: JSON.stringify(id ? editableInput : input),
       csrfToken,
     },
   );

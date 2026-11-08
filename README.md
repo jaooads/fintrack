@@ -176,6 +176,10 @@ Uma compra possui descrição, categoria de despesa, valor total em centavos, qu
 parcelas (1 a 360) e primeiro vencimento. Cada parcela deve ter ao menos um centavo.
 Compra e parcelas são criadas na mesma transação do banco.
 
+No primeiro cadastro, `paidInstallments` pode informar quantas parcelas iniciais já foram
+quitadas. Elas entram como histórico pago, sem gerar despesas retroativas nem concentrar
+pagamentos antigos no mês atual. O valor deve ficar entre zero e a quantidade total de parcelas.
+
 O valor base é a divisão inteira do total pela quantidade. Cada centavo excedente é
 adicionado às primeiras parcelas: R$ 100,00 em três vezes gera R$ 33,34, R$ 33,33 e
 R$ 33,33. A soma sempre corresponde ao total.

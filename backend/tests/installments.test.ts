@@ -91,6 +91,33 @@ describe('API de parcelamentos', () => {
     expect(await db.getRepository(Installment).count()).toBe(0);
   });
 
+  it('inicia com parcelas já pagas sem criar despesas retroativas', async () => {
+    const response = await user
+      .post('/api/installment-purchases')
+      .set('x-csrf-token', csrf)
+      .send({ ...input(), paidInstallments: 2 });
+
+    expect(response.status).toBe(201);
+    expect(response.body.purchase).toMatchObject({
+      paidCount: 2,
+      remainingCount: 1,
+      paidAmount: 6667,
+      remainingAmount: 3333,
+      progressPercent: 66.67,
+    });
+    expect(
+      response.body.purchase.installments.map((item: { number: number; status: string }) => ({
+        number: item.number,
+        status: item.status,
+      })),
+    ).toEqual([
+      { number: 1, status: 'PAID' },
+      { number: 2, status: 'PAID' },
+      { number: 3, status: 'OVERDUE' },
+    ]);
+    expect(await db.getRepository(FinancialTransaction).count()).toBe(0);
+  });
+
   it('paga uma vez, reflete a despesa no dashboard e reabre atomicamente', async () => {
     const purchase = await create();
     const id = purchase.installments[0].id;

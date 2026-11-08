@@ -37,9 +37,10 @@ export class InstallmentService {
   async create(userId: string, input: CreatePurchaseInput) {
     const id = await this.write(async (manager) => {
       await this.assertExpenseCategory(manager, userId, input.categoryId);
-      const purchase = manager.create(InstallmentPurchase, { ...input, userId });
+      const { paidInstallments, ...purchaseInput } = input;
+      const purchase = manager.create(InstallmentPurchase, { ...purchaseInput, userId });
       await manager.save(purchase);
-      await this.saveSchedule(manager, purchase);
+      await this.saveSchedule(manager, purchase, paidInstallments);
       return purchase.id;
     });
     return this.get(userId, id);
@@ -55,20 +56,28 @@ export class InstallmentService {
         totalAmount: input.totalAmount ?? purchase.totalAmount,
         installmentCount: input.installmentCount ?? purchase.installmentCount,
         firstDueDate: input.firstDueDate ?? purchase.firstDueDate,
+        paidInstallments: 0,
       });
       if (!parsed.success) {
         throw new AppError(422, 'INVALID_PURCHASE', parsed.error.issues[0].message);
       }
-      await this.assertExpenseCategory(manager, userId, parsed.data.categoryId);
+      const purchaseData = {
+        description: parsed.data.description,
+        categoryId: parsed.data.categoryId,
+        totalAmount: parsed.data.totalAmount,
+        installmentCount: parsed.data.installmentCount,
+        firstDueDate: parsed.data.firstDueDate,
+      };
+      await this.assertExpenseCategory(manager, userId, purchaseData.categoryId);
       const scheduleChanged =
-        parsed.data.totalAmount !== purchase.totalAmount ||
-        parsed.data.installmentCount !== purchase.installmentCount ||
-        parsed.data.firstDueDate !== purchase.firstDueDate;
+        purchaseData.totalAmount !== purchase.totalAmount ||
+        purchaseData.installmentCount !== purchase.installmentCount ||
+        purchaseData.firstDueDate !== purchase.firstDueDate;
       // Atualiza somente campos persistidos; relations carregadas não são salvas.
-      await manager.update(InstallmentPurchase, { id, userId }, parsed.data);
+      await manager.update(InstallmentPurchase, { id, userId }, purchaseData);
       if (scheduleChanged) {
         await manager.delete(Installment, { purchaseId: id });
-        await this.saveSchedule(manager, Object.assign(purchase, parsed.data));
+        await this.saveSchedule(manager, Object.assign(purchase, purchaseData));
       }
     });
     return this.get(userId, id);
@@ -154,12 +163,23 @@ export class InstallmentService {
       throw new AppError(422, 'CATEGORY_TYPE_MISMATCH', 'Selecione uma categoria de despesa.');
   }
 
-  private async saveSchedule(manager: EntityManager, purchase: InstallmentPurchase) {
+  private async saveSchedule(
+    manager: EntityManager,
+    purchase: InstallmentPurchase,
+    paidInstallments = 0,
+  ) {
+    const historicalPaymentDate = paidInstallments > 0 ? new Date() : null;
     const installments = generateInstallments(
       purchase.totalAmount,
       purchase.installmentCount,
       purchase.firstDueDate,
-    ).map((item) => manager.create(Installment, { ...item, purchaseId: purchase.id }));
+    ).map((item) =>
+      manager.create(Installment, {
+        ...item,
+        purchaseId: purchase.id,
+        paidAt: item.number <= paidInstallments ? historicalPaymentDate : null,
+      }),
+    );
     await manager.save(installments);
   }
 

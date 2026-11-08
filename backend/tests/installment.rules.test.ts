@@ -89,10 +89,13 @@ describe('regras de parcelamentos', () => {
       installmentCount: 3,
       firstDueDate: '2026-01-31',
     };
+    expect(createPurchaseSchema.parse(valid).paidInstallments).toBe(0);
     for (const override of [
       { totalAmount: 2 },
       { totalAmount: 39.9 },
       { installmentCount: 361 },
+      { paidInstallments: -1 },
+      { paidInstallments: 4 },
       { firstDueDate: '2026-02-30' },
       { firstDueDate: '9999-12-31' },
     ]) {

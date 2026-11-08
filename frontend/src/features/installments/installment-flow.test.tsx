@@ -101,6 +101,7 @@ describe('fluxo de parcelamentos', () => {
     await user.type(screen.getByLabelText('Valor total da compra'), '100,00');
     await user.clear(screen.getByLabelText('Quantidade de parcelas'));
     await user.type(screen.getByLabelText('Quantidade de parcelas'), '3');
+    expect(screen.getByLabelText('Parcelas já pagas')).toHaveValue(0);
     await user.clear(screen.getByLabelText('Primeiro vencimento'));
     await user.type(screen.getByLabelText('Primeiro vencimento'), '2027-01-28');
     await user.click(screen.getByRole('button', { name: 'Salvar parcelamento' }));
@@ -109,6 +110,7 @@ describe('fluxo de parcelamentos', () => {
     expect(JSON.parse(creation![1]!.body as string)).toMatchObject({
       totalAmount: 10_000,
       installmentCount: 3,
+      paidInstallments: 0,
     });
     expect(new Headers(creation![1]!.headers).get('x-csrf-token')).toBe('csrf-a');
     await user.click(screen.getAllByRole('button', { name: 'Marcar paga' })[0]);

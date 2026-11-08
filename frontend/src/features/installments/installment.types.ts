@@ -34,4 +34,5 @@ export type PurchaseInput = {
   totalAmount: number;
   installmentCount: number;
   firstDueDate: string;
+  paidInstallments?: number;
 };

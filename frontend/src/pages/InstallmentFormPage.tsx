@@ -26,6 +26,10 @@ const formSchema = z
       .string()
       .regex(/^\d+$/, 'Informe uma quantidade inteira.')
       .refine((value) => Number(value) >= 1 && Number(value) <= 360, 'Use de 1 a 360 parcelas.'),
+    paidInstallments: z
+      .string()
+      .regex(/^\d+$/, 'Informe uma quantidade inteira.')
+      .refine((value) => Number(value) >= 0 && Number(value) <= 360, 'Use de 0 a 360 parcelas.'),
     firstDueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Informe o primeiro vencimento.'),
   })
   .superRefine((value, context) => {
@@ -35,6 +39,12 @@ const formSchema = z
         code: 'custom',
         path: ['amount'],
         message: 'Cada parcela deve ter pelo menos um centavo.',
+      });
+    if (Number(value.paidInstallments) > Number(value.installmentCount))
+      context.addIssue({
+        code: 'custom',
+        path: ['paidInstallments'],
+        message: 'Não pode superar a quantidade total de parcelas.',
       });
   });
 type PurchaseForm = z.infer<typeof formSchema>;
@@ -82,6 +92,7 @@ function PurchaseEditor({ purchase }: { purchase?: InstallmentPurchase }) {
       categoryId: purchase?.categoryId ?? '',
       amount: purchase ? centsToInput(purchase.totalAmount) : '',
       installmentCount: String(purchase?.installmentCount ?? 12),
+      paidInstallments: '0',
       firstDueDate: purchase?.firstDueDate ?? todayAsFinancialDate(),
     },
   });
@@ -99,6 +110,7 @@ function PurchaseEditor({ purchase }: { purchase?: InstallmentPurchase }) {
           totalAmount,
           installmentCount: Number(value.installmentCount),
           firstDueDate: value.firstDueDate,
+          ...(purchase ? {} : { paidInstallments: Number(value.paidInstallments) }),
         },
       });
       navigate(`/installments/${saved.id}`);
@@ -193,22 +205,45 @@ function PurchaseEditor({ purchase }: { purchase?: InstallmentPurchase }) {
             )}
           </label>
         </div>
-        <label className="form-label">
-          Primeiro vencimento
-          <input
-            className="form-control"
-            type="date"
-            min="1900-01-01"
-            max="9999-12-31"
-            {...register('firstDueDate')}
-            aria-invalid={Boolean(errors.firstDueDate)}
-          />
-          {errors.firstDueDate && <span className="form-error">{errors.firstDueDate.message}</span>}
-        </label>
+        <div className={`grid gap-5 ${purchase ? '' : 'sm:grid-cols-2'}`}>
+          {!purchase && (
+            <label className="form-label">
+              Parcelas já pagas
+              <input
+                className="form-control"
+                inputMode="numeric"
+                type="number"
+                min={0}
+                max={360}
+                step={1}
+                {...register('paidInstallments')}
+                aria-invalid={Boolean(errors.paidInstallments)}
+              />
+              {errors.paidInstallments && (
+                <span className="form-error">{errors.paidInstallments.message}</span>
+              )}
+            </label>
+          )}
+          <label className="form-label">
+            Primeiro vencimento
+            <input
+              className="form-control"
+              type="date"
+              min="1900-01-01"
+              max="9999-12-31"
+              {...register('firstDueDate')}
+              aria-invalid={Boolean(errors.firstDueDate)}
+            />
+            {errors.firstDueDate && (
+              <span className="form-error">{errors.firstDueDate.message}</span>
+            )}
+          </label>
+        </div>
         <p className="rounded-xl bg-slate-50 p-4 text-sm leading-6 text-slate-600">
           As parcelas vencem mensalmente no dia escolhido. Em meses mais curtos, usamos o último dia
           válido. Diferenças de centavos são distribuídas nas primeiras parcelas. Você poderá
-          conferir todos os valores após salvar.
+          conferir todos os valores após salvar. Parcelas já pagas entram somente como histórico e
+          não criam despesas retroativas.
         </p>
         {error && <ErrorState message={error} />}
         <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">

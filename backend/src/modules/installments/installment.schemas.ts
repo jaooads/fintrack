@@ -10,22 +10,39 @@ const purchaseFields = {
   firstDueDate: financialDateSchema,
 };
 
+function validatePurchaseSchedule(
+  input: { totalAmount: number; installmentCount: number; firstDueDate: string },
+  context: z.RefinementCtx,
+) {
+  if (input.totalAmount < input.installmentCount) {
+    context.addIssue({
+      code: 'custom',
+      path: ['totalAmount'],
+      message: 'Cada parcela deve ter pelo menos um centavo.',
+    });
+  }
+  if (monthlyDueDate(input.firstDueDate, input.installmentCount - 1).length !== 10) {
+    context.addIssue({
+      code: 'custom',
+      path: ['firstDueDate'],
+      message: 'A última parcela deve vencer até 9999.',
+    });
+  }
+}
+
 export const createPurchaseSchema = z
-  .object(purchaseFields)
+  .object({
+    ...purchaseFields,
+    paidInstallments: z.number().int().min(0).max(360).default(0),
+  })
   .strict()
   .superRefine((input, context) => {
-    if (input.totalAmount < input.installmentCount) {
+    validatePurchaseSchedule(input, context);
+    if (input.paidInstallments > input.installmentCount) {
       context.addIssue({
         code: 'custom',
-        path: ['totalAmount'],
-        message: 'Cada parcela deve ter pelo menos um centavo.',
-      });
-    }
-    if (monthlyDueDate(input.firstDueDate, input.installmentCount - 1).length !== 10) {
-      context.addIssue({
-        code: 'custom',
-        path: ['firstDueDate'],
-        message: 'A última parcela deve vencer até 9999.',
+        path: ['paidInstallments'],
+        message: 'As parcelas pagas não podem superar o total de parcelas.',
       });
     }
   });
