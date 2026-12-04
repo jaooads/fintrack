@@ -15,6 +15,7 @@ export async function savePurchase(
   input: PurchaseInput,
   csrfToken: string,
   id?: string,
+  paymentMethodOnly = false,
 ): Promise<InstallmentPurchase> {
   const editableInput = {
     description: input.description,
@@ -22,12 +23,15 @@ export async function savePurchase(
     totalAmount: input.totalAmount,
     installmentCount: input.installmentCount,
     firstDueDate: input.firstDueDate,
+    paymentMethod: input.paymentMethod,
   };
   const response = await apiRequest<{ purchase: InstallmentPurchase }>(
     `/installment-purchases${id ? `/${id}` : ''}`,
     {
       method: id ? 'PATCH' : 'POST',
-      body: JSON.stringify(id ? editableInput : input),
+      body: JSON.stringify(
+        id ? (paymentMethodOnly ? { paymentMethod: input.paymentMethod } : editableInput) : input,
+      ),
       csrfToken,
     },
   );

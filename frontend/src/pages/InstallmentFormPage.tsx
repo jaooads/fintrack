@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { z } from 'zod';
 
@@ -31,6 +31,7 @@ const formSchema = z
       .regex(/^\d+$/, 'Informe uma quantidade inteira.')
       .refine((value) => Number(value) >= 0 && Number(value) <= 360, 'Use de 0 a 360 parcelas.'),
     firstDueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Informe o primeiro vencimento.'),
+    paymentMethod: z.enum(['DIRECT', 'CREDIT_CARD']),
   })
   .superRefine((value, context) => {
     const cents = parseCurrencyToCents(value.amount);
@@ -64,15 +65,6 @@ export function InstallmentFormPage() {
         <ErrorState message="Não foi possível localizar este parcelamento." />
       </main>
     );
-  if (query.data && query.data.paidCount > 0)
-    return (
-      <main className="page-container">
-        <ErrorState message="Reabra as parcelas pagas antes de editar esta compra." />
-        <Link className="button-secondary mt-4" to={`/installments/${id}`}>
-          Ver parcelas
-        </Link>
-      </main>
-    );
   return <PurchaseEditor key={id ?? 'new'} purchase={query.data} />;
 }
 
@@ -81,9 +73,11 @@ function PurchaseEditor({ purchase }: { purchase?: InstallmentPurchase }) {
   const save = useSavePurchase();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
+  const paymentFieldsLocked = Boolean(purchase && purchase.paidCount > 0);
   const {
     register,
     handleSubmit,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<PurchaseForm>({
     resolver: zodResolver(formSchema),
@@ -94,8 +88,10 @@ function PurchaseEditor({ purchase }: { purchase?: InstallmentPurchase }) {
       installmentCount: String(purchase?.installmentCount ?? 12),
       paidInstallments: '0',
       firstDueDate: purchase?.firstDueDate ?? todayAsFinancialDate(),
+      paymentMethod: purchase?.paymentMethod ?? 'DIRECT',
     },
   });
+  const paymentMethod = useWatch({ control, name: 'paymentMethod' });
   const cancelPath = purchase ? `/installments/${purchase.id}` : '/installments';
   const onSubmit = handleSubmit(async (value) => {
     const totalAmount = parseCurrencyToCents(value.amount);
@@ -110,8 +106,10 @@ function PurchaseEditor({ purchase }: { purchase?: InstallmentPurchase }) {
           totalAmount,
           installmentCount: Number(value.installmentCount),
           firstDueDate: value.firstDueDate,
+          paymentMethod: value.paymentMethod,
           ...(purchase ? {} : { paidInstallments: Number(value.paidInstallments) }),
         },
+        paymentMethodOnly: paymentFieldsLocked,
       });
       navigate(`/installments/${saved.id}`);
     } catch (cause) {
@@ -127,7 +125,9 @@ function PurchaseEditor({ purchase }: { purchase?: InstallmentPurchase }) {
         <p className="eyebrow">Compra parcelada</p>
         <h1 className="page-title">{purchase ? 'Editar parcelamento' : 'Novo parcelamento'}</h1>
         <p className="page-description">
-          Informe o total da compra para gerar o cronograma de parcelas.
+          {paymentFieldsLocked
+            ? 'Você pode corrigir como as parcelas entram no saldo. Para alterar os demais dados, reabra antes as parcelas pagas.'
+            : 'Informe o total da compra para gerar o cronograma de parcelas.'}
         </p>
       </header>
       <form
@@ -135,115 +135,130 @@ function PurchaseEditor({ purchase }: { purchase?: InstallmentPurchase }) {
         onSubmit={onSubmit}
         noValidate
       >
-        <label className="form-label">
-          Descrição
-          <input
-            className="form-control"
-            placeholder="Ex.: Notebook"
-            maxLength={100}
-            {...register('description')}
-            aria-invalid={Boolean(errors.description)}
-          />
-          {errors.description && <span className="form-error">{errors.description.message}</span>}
-        </label>
-        <label className="form-label">
-          Categoria
-          <select
-            className="form-control"
-            {...register('categoryId')}
-            aria-invalid={Boolean(errors.categoryId)}
-          >
-            <option value="">Selecione</option>
-            {categories.data
-              ?.filter((category) => category.type === 'EXPENSE')
-              .map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-          </select>
-          {errors.categoryId && <span className="form-error">{errors.categoryId.message}</span>}
-        </label>
-        {categories.isError && (
-          <ErrorState message="Não foi possível carregar as categorias. Recarregue a página para tentar novamente." />
-        )}
-        {categories.data && !categories.data.some((category) => category.type === 'EXPENSE') && (
-          <p className="text-sm text-slate-600">
-            Crie uma{' '}
-            <Link className="font-semibold text-teal-700" to="/categories">
-              categoria de despesa
-            </Link>{' '}
-            para continuar.
-          </p>
-        )}
-        <div className="grid gap-5 sm:grid-cols-2">
+        <fieldset className="space-y-5" disabled={paymentFieldsLocked}>
           <label className="form-label">
-            Valor total da compra
+            Descrição
             <input
               className="form-control"
-              inputMode="decimal"
-              placeholder="0,00"
-              {...register('amount')}
-              aria-invalid={Boolean(errors.amount)}
+              placeholder="Ex.: Notebook"
+              maxLength={100}
+              {...register('description')}
+              aria-invalid={Boolean(errors.description)}
             />
-            {errors.amount && <span className="form-error">{errors.amount.message}</span>}
+            {errors.description && <span className="form-error">{errors.description.message}</span>}
           </label>
           <label className="form-label">
-            Quantidade de parcelas
-            <input
+            Categoria
+            <select
               className="form-control"
-              inputMode="numeric"
-              type="number"
-              min={1}
-              max={360}
-              step={1}
-              {...register('installmentCount')}
-              aria-invalid={Boolean(errors.installmentCount)}
-            />
-            {errors.installmentCount && (
-              <span className="form-error">{errors.installmentCount.message}</span>
-            )}
+              {...register('categoryId')}
+              aria-invalid={Boolean(errors.categoryId)}
+            >
+              <option value="">Selecione</option>
+              {categories.data
+                ?.filter((category) => category.type === 'EXPENSE')
+                .map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+            </select>
+            {errors.categoryId && <span className="form-error">{errors.categoryId.message}</span>}
           </label>
-        </div>
-        <div className={`grid gap-5 ${purchase ? '' : 'sm:grid-cols-2'}`}>
-          {!purchase && (
+          {categories.isError && (
+            <ErrorState message="Não foi possível carregar as categorias. Recarregue a página para tentar novamente." />
+          )}
+          {categories.data && !categories.data.some((category) => category.type === 'EXPENSE') && (
+            <p className="text-sm text-slate-600">
+              Crie uma{' '}
+              <Link className="font-semibold text-teal-700" to="/categories">
+                categoria de despesa
+              </Link>{' '}
+              para continuar.
+            </p>
+          )}
+          <div className="grid gap-5 sm:grid-cols-2">
             <label className="form-label">
-              Parcelas já pagas
+              Valor total da compra
+              <input
+                className="form-control"
+                inputMode="decimal"
+                placeholder="0,00"
+                {...register('amount')}
+                aria-invalid={Boolean(errors.amount)}
+              />
+              {errors.amount && <span className="form-error">{errors.amount.message}</span>}
+            </label>
+            <label className="form-label">
+              Quantidade de parcelas
               <input
                 className="form-control"
                 inputMode="numeric"
                 type="number"
-                min={0}
+                min={1}
                 max={360}
                 step={1}
-                {...register('paidInstallments')}
-                aria-invalid={Boolean(errors.paidInstallments)}
+                {...register('installmentCount')}
+                aria-invalid={Boolean(errors.installmentCount)}
               />
-              {errors.paidInstallments && (
-                <span className="form-error">{errors.paidInstallments.message}</span>
+              {errors.installmentCount && (
+                <span className="form-error">{errors.installmentCount.message}</span>
               )}
             </label>
-          )}
-          <label className="form-label">
-            Primeiro vencimento
-            <input
-              className="form-control"
-              type="date"
-              min="1900-01-01"
-              max="9999-12-31"
-              {...register('firstDueDate')}
-              aria-invalid={Boolean(errors.firstDueDate)}
-            />
-            {errors.firstDueDate && (
-              <span className="form-error">{errors.firstDueDate.message}</span>
+          </div>
+          <div className={`grid gap-5 ${purchase ? '' : 'sm:grid-cols-2'}`}>
+            {!purchase && (
+              <label className="form-label">
+                Parcelas já pagas
+                <input
+                  className="form-control"
+                  inputMode="numeric"
+                  type="number"
+                  min={0}
+                  max={360}
+                  step={1}
+                  {...register('paidInstallments')}
+                  aria-invalid={Boolean(errors.paidInstallments)}
+                />
+                {errors.paidInstallments && (
+                  <span className="form-error">{errors.paidInstallments.message}</span>
+                )}
+              </label>
             )}
-          </label>
-        </div>
+            <label className="form-label">
+              Primeiro vencimento
+              <input
+                className="form-control"
+                type="date"
+                min="1900-01-01"
+                max="9999-12-31"
+                {...register('firstDueDate')}
+                aria-invalid={Boolean(errors.firstDueDate)}
+              />
+              {errors.firstDueDate && (
+                <span className="form-error">{errors.firstDueDate.message}</span>
+              )}
+            </label>
+          </div>
+        </fieldset>
+        <label className="form-label">
+          Como as parcelas entram no saldo?
+          <select className="form-control" {...register('paymentMethod')}>
+            <option
+              value="DIRECT"
+              disabled={paymentFieldsLocked && purchase?.paymentMethod === 'CREDIT_CARD'}
+            >
+              Por fora da fatura
+            </option>
+            <option value="CREDIT_CARD">Na fatura do cartão</option>
+          </select>
+        </label>
         <p className="rounded-xl bg-slate-50 p-4 text-sm leading-6 text-slate-600">
-          As parcelas vencem mensalmente no dia escolhido. Em meses mais curtos, usamos o último dia
-          válido. Diferenças de centavos são distribuídas nas primeiras parcelas. Você poderá
-          conferir todos os valores após salvar. Parcelas já pagas entram somente como histórico e
-          não criam despesas retroativas.
+          {paymentMethod === 'CREDIT_CARD'
+            ? 'Ao marcar uma parcela como paga, ela não cria outra despesa: o valor já deve estar no lançamento da fatura do cartão.'
+            : 'Ao marcar uma parcela como paga, o sistema cria uma despesa na data do pagamento.'}{' '}
+          Parcelas já pagas no cadastro entram somente como histórico e não criam despesas
+          retroativas.
         </p>
         {error && <ErrorState message={error} />}
         <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">

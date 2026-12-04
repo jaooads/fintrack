@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { financialDateSchema, monthlyDueDate } from '../../shared/finance/financial-date';
+import { INSTALLMENT_PAYMENT_METHODS } from './entities/installment-purchase.entity';
 
 const purchaseFields = {
   description: z.string().trim().min(2, 'Informe a descrição.').max(100),
@@ -8,6 +9,9 @@ const purchaseFields = {
   totalAmount: z.number().int().positive().max(9_000_000_000_000),
   installmentCount: z.number().int().min(1).max(360),
   firstDueDate: financialDateSchema,
+  paymentMethod: z.enum(INSTALLMENT_PAYMENT_METHODS, {
+    error: 'Informe como as parcelas são pagas.',
+  }),
 };
 
 function validatePurchaseSchedule(
@@ -33,6 +37,7 @@ function validatePurchaseSchedule(
 export const createPurchaseSchema = z
   .object({
     ...purchaseFields,
+    paymentMethod: purchaseFields.paymentMethod.default('DIRECT'),
     paidInstallments: z.number().int().min(0).max(360).default(0),
   })
   .strict()

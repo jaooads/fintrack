@@ -1,4 +1,4 @@
-import { IsNull, type DataSource, type EntityManager } from 'typeorm';
+import { In, IsNull, type DataSource, type EntityManager } from 'typeorm';
 
 import { AppError } from '../../shared/errors/app-error';
 import { financialToday } from '../../shared/finance/financial-date';
@@ -49,13 +49,27 @@ export class InstallmentService {
   async update(userId: string, id: string, input: UpdatePurchaseInput) {
     await this.write(async (manager) => {
       const purchase = await this.findPurchase(manager, userId, id);
-      this.assertNoPayments(purchase);
+      const hasPayments = purchase.installments.some((installment) => installment.paidAt);
+      const paymentMethodOnly = Object.keys(input).every((key) => key === 'paymentMethod');
+      if (hasPayments && !paymentMethodOnly) this.assertNoPayments(purchase);
+      if (
+        hasPayments &&
+        purchase.paymentMethod === 'CREDIT_CARD' &&
+        input.paymentMethod === 'DIRECT'
+      ) {
+        throw new AppError(
+          409,
+          'PAYMENT_METHOD_REQUIRES_REOPEN',
+          'Reabra as parcelas pagas antes de mudar para pagamento por fora da fatura.',
+        );
+      }
       const parsed = createPurchaseSchema.safeParse({
         description: input.description ?? purchase.description,
         categoryId: input.categoryId ?? purchase.categoryId,
         totalAmount: input.totalAmount ?? purchase.totalAmount,
         installmentCount: input.installmentCount ?? purchase.installmentCount,
         firstDueDate: input.firstDueDate ?? purchase.firstDueDate,
+        paymentMethod: input.paymentMethod ?? purchase.paymentMethod,
         paidInstallments: 0,
       });
       if (!parsed.success) {
@@ -67,12 +81,22 @@ export class InstallmentService {
         totalAmount: parsed.data.totalAmount,
         installmentCount: parsed.data.installmentCount,
         firstDueDate: parsed.data.firstDueDate,
+        paymentMethod: parsed.data.paymentMethod,
       };
       await this.assertExpenseCategory(manager, userId, purchaseData.categoryId);
       const scheduleChanged =
         purchaseData.totalAmount !== purchase.totalAmount ||
         purchaseData.installmentCount !== purchase.installmentCount ||
         purchaseData.firstDueDate !== purchase.firstDueDate;
+      if (purchase.paymentMethod === 'DIRECT' && purchaseData.paymentMethod === 'CREDIT_CARD') {
+        const installmentIds = purchase.installments.map((installment) => installment.id);
+        if (installmentIds.length > 0) {
+          await manager.delete(FinancialTransaction, {
+            userId,
+            installmentId: In(installmentIds),
+          });
+        }
+      }
       // Atualiza somente campos persistidos; relations carregadas não são salvas.
       await manager.update(InstallmentPurchase, { id, userId }, purchaseData);
       if (scheduleChanged) {
@@ -96,19 +120,21 @@ export class InstallmentService {
       const installment = await this.findInstallment(manager, userId, id);
       // Repetir a mesma operação é seguro e não cria outra despesa.
       if (installment.paidAt) return installment.purchaseId;
-      await this.assertExpenseCategory(manager, userId, installment.purchase.categoryId);
       const now = new Date();
-      await manager.save(
-        manager.create(FinancialTransaction, {
-          userId,
-          categoryId: installment.purchase.categoryId,
-          installmentId: id,
-          description: `${installment.purchase.description} (${installment.number}/${installment.purchase.installmentCount})`,
-          type: 'EXPENSE',
-          amount: installment.amount,
-          date: financialToday(now),
-        }),
-      );
+      if (installment.purchase.paymentMethod === 'DIRECT') {
+        await this.assertExpenseCategory(manager, userId, installment.purchase.categoryId);
+        await manager.save(
+          manager.create(FinancialTransaction, {
+            userId,
+            categoryId: installment.purchase.categoryId,
+            installmentId: id,
+            description: `${installment.purchase.description} (${installment.number}/${installment.purchase.installmentCount})`,
+            type: 'EXPENSE',
+            amount: installment.amount,
+            date: financialToday(now),
+          }),
+        );
+      }
       await manager.update(Installment, { id, paidAt: IsNull() }, { paidAt: now });
       return installment.purchaseId;
     });

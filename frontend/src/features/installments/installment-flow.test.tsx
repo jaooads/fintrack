@@ -31,6 +31,7 @@ function purchaseFixture(): InstallmentPurchase {
     totalAmount: 10_000,
     installmentCount: 3,
     firstDueDate: '2027-01-28',
+    paymentMethod: 'DIRECT',
     installments,
     paidCount: 0,
     remainingCount: 3,
@@ -111,6 +112,7 @@ describe('fluxo de parcelamentos', () => {
       totalAmount: 10_000,
       installmentCount: 3,
       paidInstallments: 0,
+      paymentMethod: 'DIRECT',
     });
     expect(new Headers(creation![1]!.headers).get('x-csrf-token')).toBe('csrf-a');
     await user.click(screen.getAllByRole('button', { name: 'Marcar paga' })[0]);
@@ -122,6 +124,48 @@ describe('fluxo de parcelamentos', () => {
     expect(window.confirm).toHaveBeenCalledWith(
       expect.stringContaining('remover a despesa vinculada'),
     );
+  });
+
+  it('corrige uma compra paga para fatura enviando somente a forma de pagamento', async () => {
+    const user = userEvent.setup();
+    const fixture = purchaseFixture();
+    Object.assign(fixture.installments[0], {
+      paidAt: '2026-10-19T15:00:00Z',
+      status: 'PAID',
+    });
+    Object.assign(fixture, {
+      paidCount: 1,
+      remainingCount: 2,
+      paidAmount: 3334,
+      remainingAmount: 6666,
+    });
+    const fetchMock = vi.fn(async (path: string, options?: RequestInit) => {
+      if (path === '/api/auth/session')
+        return json({
+          user: { id: 'a', name: 'Ana', email: 'ana@example.com' },
+          csrfToken: 'csrf-a',
+        });
+      if (path === '/api/categories') return json({ categories: [category] });
+      if (path === '/api/installment-purchases/purchase-a' && options?.method === 'PATCH') {
+        fixture.paymentMethod = 'CREDIT_CARD';
+        return json({ purchase: fixture });
+      }
+      if (path === '/api/installment-purchases/purchase-a') return json({ purchase: fixture });
+      throw new Error(`Requisição inesperada: ${path}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    mount('/installments/purchase-a/edit');
+    expect(await screen.findByLabelText('Descrição')).toBeDisabled();
+    await user.selectOptions(
+      screen.getByLabelText('Como as parcelas entram no saldo?'),
+      'CREDIT_CARD',
+    );
+    await user.click(screen.getByRole('button', { name: 'Salvar parcelamento' }));
+
+    await screen.findByRole('heading', { name: 'Notebook' });
+    const update = fetchMock.mock.calls.find(([, options]) => options?.method === 'PATCH');
+    expect(JSON.parse(update![1]!.body as string)).toEqual({ paymentMethod: 'CREDIT_CARD' });
   });
 
   it('orienta o primeiro cadastro quando não existem compras', async () => {

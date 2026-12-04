@@ -26,8 +26,15 @@ export function useSavePurchase() {
   const { session } = useAuth();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, input }: { id?: string; input: PurchaseInput }) =>
-      service.savePurchase(input, session!.csrfToken, id),
+    mutationFn: ({
+      id,
+      input,
+      paymentMethodOnly,
+    }: {
+      id?: string;
+      input: PurchaseInput;
+      paymentMethodOnly?: boolean;
+    }) => service.savePurchase(input, session!.csrfToken, id, paymentMethodOnly),
     onSuccess: async (purchase) => {
       client.setQueryData(installmentKeys.detail(purchase.id), purchase);
       await client.invalidateQueries({ queryKey: ['finance'] });

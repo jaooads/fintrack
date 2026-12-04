@@ -52,6 +52,11 @@ export function InstallmentsPage() {
                 <p className="mt-1 text-sm text-slate-500">
                   {purchase.category.name} · Total {formatCurrency(purchase.totalAmount)}
                 </p>
+                <p className="mt-1 text-xs font-medium text-slate-500">
+                  {purchase.paymentMethod === 'CREDIT_CARD'
+                    ? 'Na fatura do cartão'
+                    : 'Por fora da fatura'}
+                </p>
                 <div className="my-5">
                   <PurchaseProgress purchase={purchase} />
                 </div>

@@ -10,6 +10,7 @@ import { Installment } from '../src/modules/installments/entities/installment.en
 import { FinancialTransaction } from '../src/modules/transactions/entities/financial-transaction.entity';
 import { financialToday } from '../src/shared/finance/financial-date';
 import { Installments1792272000000 } from '../src/database/migrations/1792272000000-installments';
+import { InstallmentPaymentMethod1792274000000 } from '../src/database/migrations/1792274000000-installment-payment-method';
 
 describe('API de parcelamentos', () => {
   let db: DataSource;
@@ -162,6 +163,71 @@ describe('API de parcelamentos', () => {
     expect((await user.get(`/api/dashboard?month=${month}`)).body.expense).toBe(0);
   });
 
+  it('acompanha parcelas na fatura do cartão sem criar uma segunda despesa', async () => {
+    const invoice = await user.post('/api/transactions').set('x-csrf-token', csrf).send({
+      description: 'Fatura do cartão',
+      categoryId,
+      type: 'EXPENSE',
+      amount: 10_000,
+      date: financialToday(),
+    });
+    expect(invoice.status).toBe(201);
+    const creation = await user
+      .post('/api/installment-purchases')
+      .set('x-csrf-token', csrf)
+      .send({ ...input(), paymentMethod: 'CREDIT_CARD' });
+    const purchase = creation.body.purchase as {
+      paymentMethod: string;
+      installments: Array<{ id: string }>;
+    };
+    expect(purchase.paymentMethod).toBe('CREDIT_CARD');
+
+    await mutate(`/installments/${purchase.installments[0].id}/pay`);
+
+    expect(await db.getRepository(FinancialTransaction).count()).toBe(1);
+    const dashboard = (await user.get(`/api/dashboard?month=${financialToday().slice(0, 7)}`)).body;
+    expect(dashboard.expense).toBe(10_000);
+    expect(dashboard.installmentSummary.paidThisMonth).toBe(3334);
+    expect(dashboard.payments).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ description: 'Notebook (1/3)', status: 'PAID' }),
+      ]),
+    );
+  });
+
+  it('corrige um parcelamento pago para fatura e remove somente despesas automáticas', async () => {
+    const purchase = await create();
+    await mutate(`/installments/${purchase.installments[0].id}/pay`);
+    const invoice = await user.post('/api/transactions').set('x-csrf-token', csrf).send({
+      description: 'Fatura preservada',
+      categoryId,
+      type: 'EXPENSE',
+      amount: 20_000,
+      date: financialToday(),
+    });
+    expect(invoice.status).toBe(201);
+
+    const corrected = await user
+      .patch(`/api/installment-purchases/${purchase.id}`)
+      .set('x-csrf-token', csrf)
+      .send({ paymentMethod: 'CREDIT_CARD' });
+
+    expect(corrected.status).toBe(200);
+    expect(corrected.body.purchase.paymentMethod).toBe('CREDIT_CARD');
+    expect(await db.getRepository(FinancialTransaction).count()).toBe(1);
+    expect(
+      await db.getRepository(FinancialTransaction).findOneBy({ id: invoice.body.transaction.id }),
+    ).not.toBeNull();
+    expect(
+      (
+        await user
+          .patch(`/api/installment-purchases/${purchase.id}`)
+          .set('x-csrf-token', csrf)
+          .send({ paymentMethod: 'DIRECT' })
+      ).status,
+    ).toBe(409);
+  });
+
   it('tolera solicitações simultâneas de pagamento sem duplicar despesas', async () => {
     const purchase = await create();
     const results = await Promise.all([
@@ -312,10 +378,13 @@ describe('API de parcelamentos', () => {
     const runner = db.createQueryRunner();
     try {
       const migration = new Installments1792272000000();
+      const paymentMethodMigration = new InstallmentPaymentMethod1792274000000();
+      await paymentMethodMigration.down(runner);
       await migration.down(runner);
       const rows = await runner.query('SELECT amount, description FROM transactions');
       expect(rows).toEqual([{ amount: 1234, description: 'Compra à vista' }]);
       await migration.up(runner);
+      await paymentMethodMigration.up(runner);
       const transaction = await db
         .getRepository(FinancialTransaction)
         .findOneByOrFail({ id: existing.body.transaction.id as string });

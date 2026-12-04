@@ -25,7 +25,11 @@ export function InstallmentDetailPage() {
   async function changeStatus(installmentId: string, action: 'pay' | 'reopen') {
     if (
       action === 'reopen' &&
-      !window.confirm('Reabrir esta parcela e remover a despesa vinculada dos lançamentos?')
+      !window.confirm(
+        purchase?.paymentMethod === 'CREDIT_CARD'
+          ? 'Reabrir esta parcela? O lançamento da fatura não será alterado.'
+          : 'Reabrir esta parcela e remover a despesa vinculada dos lançamentos?',
+      )
     )
       return;
     setError(null);
@@ -34,8 +38,12 @@ export function InstallmentDetailPage() {
       await change.mutateAsync({ id: installmentId, action });
       setNotice(
         action === 'pay'
-          ? 'Parcela paga. A despesa foi registrada nos lançamentos de hoje.'
-          : 'Parcela reaberta e despesa vinculada removida.',
+          ? purchase?.paymentMethod === 'CREDIT_CARD'
+            ? 'Parcela paga. O saldo continua sendo contabilizado somente pela fatura do cartão.'
+            : 'Parcela paga. A despesa foi registrada nos lançamentos de hoje.'
+          : purchase?.paymentMethod === 'CREDIT_CARD'
+            ? 'Parcela reaberta. O lançamento da fatura não foi alterado.'
+            : 'Parcela reaberta e despesa vinculada removida.',
       );
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : 'Não foi possível atualizar a parcela.');
@@ -85,7 +93,7 @@ export function InstallmentDetailPage() {
           </p>
         </div>
         <div className="flex gap-2">
-          {purchase.paidCount === 0 && (
+          {(purchase.paidCount === 0 || purchase.paymentMethod === 'DIRECT') && (
             <Link className="button-secondary" to={`/installments/${purchase.id}/edit`}>
               Editar
             </Link>
@@ -115,6 +123,11 @@ export function InstallmentDetailPage() {
       <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5">
         <PurchaseProgress purchase={purchase} />
         <div className="mt-4 flex flex-wrap gap-x-8 gap-y-2 text-sm text-slate-600">
+          <p>
+            {purchase.paymentMethod === 'CREDIT_CARD'
+              ? 'Pagamento na fatura do cartão'
+              : 'Pagamento por fora da fatura'}
+          </p>
           <p>{purchase.remainingCount} parcelas restantes</p>
           <p>Último vencimento: {formatFinancialDate(purchase.finalDueDate)}</p>
           {purchase.nextInstallment && (
@@ -122,13 +135,17 @@ export function InstallmentDetailPage() {
           )}
         </div>
         <p className="mt-4 text-sm leading-6 text-slate-500">
-          Ao marcar como paga, a parcela gera uma despesa na data de hoje. Use a reabertura para
-          desfazer o pagamento. O último vencimento é o término previsto do cronograma; parcelas
-          atrasadas continuam em aberto.
+          {purchase.paymentMethod === 'CREDIT_CARD'
+            ? 'Ao marcar como paga, a parcela não gera outra despesa, pois o valor é contabilizado pelo lançamento da fatura.'
+            : 'Ao marcar como paga, a parcela gera uma despesa na data de hoje.'}{' '}
+          Use a reabertura para desfazer o pagamento. O último vencimento é o término previsto do
+          cronograma; parcelas atrasadas continuam em aberto.
         </p>
         {purchase.paidCount > 0 && (
           <p className="mt-2 text-sm text-slate-500">
-            Para editar ou excluir esta compra, reabra antes todas as parcelas pagas.
+            {purchase.paymentMethod === 'DIRECT'
+              ? 'A forma de pagamento ainda pode ser corrigida. Para editar os demais dados ou excluir esta compra, reabra antes todas as parcelas pagas.'
+              : 'Para editar ou excluir esta compra, reabra antes todas as parcelas pagas.'}
           </p>
         )}
       </section>

@@ -149,10 +149,11 @@ contas fixas, gastos variáveis e parcelas. **Ainda comprometido** mostra contas
 parcelas do mês que ainda não foram pagas. **Guardado** corresponde às despesas da categoria
 `Investimentos`.
 
-Uma parcela paga entra pela despesa criada no dia do pagamento. Uma parcela ainda pendente
-entra pelo vencimento; as duas fontes nunca são somadas para a mesma parcela. O resumo também
-mostra despesas por categoria, até oito compromissos do mês, saldo restante dos parcelamentos
-e os cinco lançamentos mais recentes.
+Uma parcela paga por fora da fatura entra pela despesa criada no dia do pagamento. Uma parcela
+do cartão paga fica apenas no acompanhamento, porque a saída entra pelo lançamento da fatura.
+Uma parcela ainda pendente entra pelo vencimento. Essas fontes não são somadas para a mesma
+parcela. O resumo também mostra despesas por categoria, até oito compromissos do mês, saldo
+restante dos parcelamentos e os cinco lançamentos mais recentes.
 
 ## Regras da projeção financeira
 
@@ -173,8 +174,10 @@ um item mensal, parcelamento ou pagamento invalida a projeção exibida e força
 ## Regras dos parcelamentos
 
 Uma compra possui descrição, categoria de despesa, valor total em centavos, quantidade de
-parcelas (1 a 360) e primeiro vencimento. Cada parcela deve ter ao menos um centavo.
-Compra e parcelas são criadas na mesma transação do banco.
+parcelas (1 a 360), primeiro vencimento e forma de pagamento. `DIRECT` representa uma parcela
+paga por fora da fatura; `CREDIT_CARD` representa uma parcela já contabilizada no lançamento
+da fatura do cartão. Cada parcela deve ter ao menos um centavo. Compra e parcelas são criadas
+na mesma transação do banco.
 
 No primeiro cadastro, `paidInstallments` pode informar quantas parcelas iniciais já foram
 quitadas. Elas entram como histórico pago, sem gerar despesas retroativas nem concentrar
@@ -194,17 +197,19 @@ de atualização diária. Pago, restante, próxima parcela e percentual também 
 O último vencimento representa o término previsto do cronograma, e não uma garantia de
 quitação quando há parcelas em atraso.
 
-O pagamento cria exatamente uma despesa vinculada, na data financeira atual, e registra
-`paidAt` como timestamp UTC. Reabrir a parcela remove essa despesa. As duas operações são
-atômicas e idempotentes. O dashboard contabiliza a despesa do pagamento, sem somar a mesma
-parcela novamente. Parcelas pendentes continuam visíveis no módulo de parcelamentos e nos
-compromissos do mês.
+Em `DIRECT`, o pagamento cria exatamente uma despesa vinculada na data financeira atual; ao
+reabrir, essa despesa é removida. Em `CREDIT_CARD`, pagar e reabrir alteram somente o status da
+parcela, pois a saída financeira pertence ao lançamento manual da fatura. Nos dois casos,
+`paidAt` é um timestamp UTC e as operações são atômicas e idempotentes. Parcelas pendentes
+continuam visíveis no módulo de parcelamentos, no planejamento e nas projeções.
 
-Despesas vinculadas são gerenciadas pela parcela, sem edição ou exclusão manual no CRUD
-de lançamentos. Compras com pagamentos não podem ser editadas nem excluídas até que as
-parcelas pagas sejam reabertas. Categorias vinculadas a compras não podem ser excluídas ou
-ter seu tipo alterado. Alterar total, quantidade ou primeiro vencimento de uma compra sem
-pagamentos regenera seu cronograma.
+Despesas vinculadas são gerenciadas pela parcela, sem edição ou exclusão manual no CRUD de
+lançamentos. Uma compra paga em `DIRECT` pode ser corrigida para `CREDIT_CARD`; nessa mudança,
+somente as despesas automáticas das parcelas são removidas e a fatura manual é preservada.
+O caminho inverso exige reabrir primeiro as parcelas. Os demais dados de compras com pagamentos
+não podem ser editados, nem a compra pode ser excluída, até que as parcelas sejam reabertas.
+Categorias vinculadas a compras não podem ser excluídas ou ter seu tipo alterado. Alterar total,
+quantidade ou primeiro vencimento de uma compra sem pagamentos regenera seu cronograma.
 
 Exemplo de cadastro (a sessão e o cabeçalho `x-csrf-token` são obrigatórios):
 
@@ -214,7 +219,8 @@ Exemplo de cadastro (a sessão e o cabeçalho `x-csrf-token` são obrigatórios)
   "categoryId": "UUID-da-categoria-de-despesa",
   "totalAmount": 10000,
   "installmentCount": 3,
-  "firstDueDate": "2027-01-31"
+  "firstDueDate": "2027-01-31",
+  "paymentMethod": "CREDIT_CARD"
 }
 ```
 
