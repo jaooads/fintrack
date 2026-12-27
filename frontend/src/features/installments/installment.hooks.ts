@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { useAuth } from '../auth/useAuth';
 import * as service from './installment.service';
 import type { PurchaseInput } from './installment.types';
 
@@ -23,11 +22,10 @@ export function usePurchase(id?: string) {
 }
 
 export function useSavePurchase() {
-  const { session } = useAuth();
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: { id?: string; input: PurchaseInput }) =>
-      service.savePurchase(input, session!.csrfToken, id),
+      service.savePurchase(input, id),
     onSuccess: async (purchase) => {
       client.setQueryData(installmentKeys.detail(purchase.id), purchase);
       await client.invalidateQueries({ queryKey: ['finance'] });
@@ -36,10 +34,9 @@ export function useSavePurchase() {
 }
 
 export function useDeletePurchase() {
-  const { session } = useAuth();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => service.deletePurchase(id, session!.csrfToken),
+    mutationFn: (id: string) => service.deletePurchase(id),
     onSuccess: async (_data, id) => {
       client.removeQueries({ queryKey: installmentKeys.detail(id) });
       await client.invalidateQueries({ queryKey: ['finance'] });
@@ -48,11 +45,10 @@ export function useDeletePurchase() {
 }
 
 export function useChangeInstallment() {
-  const { session } = useAuth();
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, action }: { id: string; action: 'pay' | 'reopen' }) =>
-      service.changeInstallment(id, action, session!.csrfToken),
+      service.changeInstallment(id, action),
     onSuccess: async (purchase) => {
       client.setQueryData(installmentKeys.detail(purchase.id), purchase);
       await client.invalidateQueries({ queryKey: ['finance'] });

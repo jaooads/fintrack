@@ -64,6 +64,11 @@ export function LoginPage() {
           error={errors.password?.message}
           {...register('password')}
         />
+        <div className="text-right text-sm">
+          <Link className="font-semibold text-teal-700 hover:text-teal-800" to="/forgot-password">
+            Esqueci minha senha
+          </Link>
+        </div>
 
         {serverError && <ErrorMessage message={serverError} />}
 
@@ -100,6 +105,17 @@ export function FormField({ label, error, id, ...props }: FormFieldProps) {
 export function ErrorMessage({ message }: { message: string }) {
   return (
     <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      {message}
+    </p>
+  );
+}
+
+export function SuccessMessage({ message }: { message: string }) {
+  return (
+    <p
+      className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-800"
+      role="status"
+    >
       {message}
     </p>
   );

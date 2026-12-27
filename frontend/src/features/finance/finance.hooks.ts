@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { useAuth } from '../auth/useAuth';
 import * as financeService from './finance.service';
 import type { FinancialType, TransactionFilters, TransactionInput } from './finance.types';
 
@@ -47,65 +46,54 @@ export function useProjection(startMonth: string, months: number) {
 }
 
 export function useCreateCategory() {
-  const csrfToken = useCsrfToken();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: { name: string; type: FinancialType }) =>
-      financeService.createCategory(input, csrfToken),
+      financeService.createCategory(input),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: financeKeys.categories }),
   });
 }
 
 export function useUpdateCategory() {
-  const csrfToken = useCsrfToken();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: { name?: string; type?: FinancialType } }) =>
-      financeService.updateCategory(id, input, csrfToken),
+      financeService.updateCategory(id, input),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: financeKeys.categories }),
   });
 }
 
 export function useDeleteCategory() {
-  const csrfToken = useCsrfToken();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => financeService.deleteCategory(id, csrfToken),
+    mutationFn: (id: string) => financeService.deleteCategory(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: financeKeys.categories }),
   });
 }
 
 export function useCreateTransaction() {
-  const csrfToken = useCsrfToken();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: TransactionInput) => financeService.createTransaction(input, csrfToken),
+    mutationFn: (input: TransactionInput) => financeService.createTransaction(input),
     onSuccess: () => invalidateFinancialData(queryClient),
   });
 }
 
 export function useUpdateTransaction() {
-  const csrfToken = useCsrfToken();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: Partial<TransactionInput> }) =>
-      financeService.updateTransaction(id, input, csrfToken),
+      financeService.updateTransaction(id, input),
     onSuccess: () => invalidateFinancialData(queryClient),
   });
 }
 
 export function useDeleteTransaction() {
-  const csrfToken = useCsrfToken();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => financeService.deleteTransaction(id, csrfToken),
+    mutationFn: (id: string) => financeService.deleteTransaction(id),
     onSuccess: () => invalidateFinancialData(queryClient),
   });
-}
-
-function useCsrfToken(): string {
-  const { session } = useAuth();
-  return session?.csrfToken ?? '';
 }
 
 function invalidateFinancialData(queryClient: ReturnType<typeof useQueryClient>): void {

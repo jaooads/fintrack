@@ -1,5 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { PropsWithChildren } from 'react';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useEffect, type PropsWithChildren } from 'react';
 
 import { AuthContext } from './auth-context';
 import * as authService from './auth.service';
@@ -12,48 +12,48 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const sessionQuery = useQuery({
     queryKey: authSessionKey,
     queryFn: authService.getSession,
-    staleTime: 60_000,
+    staleTime: Infinity,
     retry: false,
   });
 
-  const loginMutation = useMutation({
-    mutationFn: authService.login,
-    onSuccess: async (session) => {
-      await clearFinancialCache();
-      queryClient.setQueryData(authSessionKey, session);
-    },
-  });
+  useEffect(
+    () =>
+      authService.onSessionUserChange((userId) => {
+        const current = queryClient.getQueryData<AuthSession | null>(authSessionKey);
+        if (!current || current.user.id === userId) return;
+        queryClient.setQueryData(authSessionKey, null);
+        void clearFinancialCache(queryClient);
+        if (userId) void queryClient.invalidateQueries({ queryKey: authSessionKey });
+      }),
+    [queryClient],
+  );
+
+  async function startSession(session: AuthSession | null) {
+    if (!session) return;
+    await clearFinancialCache(queryClient);
+    queryClient.setQueryData(authSessionKey, session);
+  }
+
+  const loginMutation = useMutation({ mutationFn: authService.login, onSuccess: startSession });
   const registerMutation = useMutation({
     mutationFn: authService.register,
-    onSuccess: async (session) => {
-      await clearFinancialCache();
-      queryClient.setQueryData(authSessionKey, session);
-    },
+    onSuccess: startSession,
   });
   const logoutMutation = useMutation({
-    mutationFn: async () => {
-      const session = queryClient.getQueryData<AuthSession | null>(authSessionKey);
-
-      if (session) {
-        await authService.logout(session.csrfToken);
-      }
-    },
+    mutationFn: authService.logout,
     onSuccess: async () => {
       queryClient.setQueryData(authSessionKey, null);
-      await clearFinancialCache();
+      await clearFinancialCache(queryClient);
     },
   });
-
-  async function clearFinancialCache() {
-    await queryClient.cancelQueries({ queryKey: ['finance'] });
-    queryClient.removeQueries({ queryKey: ['finance'] });
-  }
 
   return (
     <AuthContext.Provider
       value={{
         session: sessionQuery.data ?? null,
         isLoading: sessionQuery.isPending,
+        error: sessionQuery.error,
+        retry: () => void sessionQuery.refetch(),
         login: loginMutation.mutateAsync,
         register: registerMutation.mutateAsync,
         logout: logoutMutation.mutateAsync,
@@ -62,4 +62,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
       {children}
     </AuthContext.Provider>
   );
+}
+
+async function clearFinancialCache(queryClient: QueryClient) {
+  await queryClient.cancelQueries({ queryKey: ['finance'] });
+  queryClient.removeQueries({ queryKey: ['finance'] });
 }

@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { useAuth } from '../auth/useAuth';
 import * as service from './recurring.service';
 import type { RecurringInput } from './recurring.types';
 
@@ -29,11 +28,10 @@ export function useOccurrenceSchedule(month: string, projectionOnly: boolean) {
   });
 }
 export function useSaveRecurring() {
-  const { session } = useAuth();
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: { id?: string; input: RecurringInput }) =>
-      service.saveRecurring(input, session!.csrfToken, id),
+      service.saveRecurring(input, id),
     onSuccess: async (recurring) => {
       client.setQueryData(recurringKeys.detail(recurring.id), recurring);
       await client.invalidateQueries({ queryKey: ['finance'] });
@@ -41,11 +39,10 @@ export function useSaveRecurring() {
   });
 }
 export function useSetRecurringActive() {
-  const { session } = useAuth();
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, active }: { id: string; active: boolean }) =>
-      service.setRecurringActive(id, active, session!.csrfToken),
+      service.setRecurringActive(id, active),
     onSuccess: async (recurring) => {
       client.setQueryData(recurringKeys.detail(recurring.id), recurring);
       await client.invalidateQueries({ queryKey: ['finance'] });
@@ -53,10 +50,9 @@ export function useSetRecurringActive() {
   });
 }
 export function useDeleteRecurring() {
-  const { session } = useAuth();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => service.deleteRecurring(id, session!.csrfToken),
+    mutationFn: (id: string) => service.deleteRecurring(id),
     onSuccess: async (_data, id) => {
       client.removeQueries({ queryKey: recurringKeys.detail(id) });
       await client.invalidateQueries({ queryKey: ['finance'] });

@@ -1,11 +1,23 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../../App';
 import { AppProviders } from '../../app/providers';
-import type { RecurringTransaction } from './recurring.types';
+import * as financeService from '../finance/finance.service';
+import * as installmentService from '../installments/installment.service';
+import * as recurringService from './recurring.service';
+import type { OccurrenceSchedule, RecurringTransaction } from './recurring.types';
+
+vi.mock(import('../auth/auth.service'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSession: async () => ({ user: { id: 'a', name: 'Ana', email: 'ana@example.com' } }),
+  onSessionUserChange: () => () => {},
+}));
+vi.mock('../finance/finance.service');
+vi.mock('../installments/installment.service');
+vi.mock('./recurring.service');
 
 const expense = {
   id: 'expense-a',
@@ -15,9 +27,6 @@ const expense = {
   updatedAt: '',
 };
 const income = { ...expense, id: 'income-a', name: 'Salário', type: 'INCOME' as const };
-function json(body: unknown, status = 200) {
-  return { ok: status < 400, status, json: async () => structuredClone(body) };
-}
 function mount(path: string) {
   render(
     <MemoryRouter initialEntries={[path]}>
@@ -27,8 +36,16 @@ function mount(path: string) {
     </MemoryRouter>,
   );
 }
-function session() {
-  return json({ user: { id: 'a', name: 'Ana', email: 'ana@example.com' }, csrfToken: 'csrf-a' });
+function schedule(expectedExpense = 0): OccurrenceSchedule {
+  return {
+    startDate: '',
+    endDate: '',
+    projectionOnly: false,
+    expectedIncome: 0,
+    expectedExpense,
+    expectedBalance: -expectedExpense,
+    occurrences: [],
+  };
 }
 function fixture(): RecurringTransaction {
   return {
@@ -48,59 +65,52 @@ function fixture(): RecurringTransaction {
   };
 }
 
+beforeEach(() => {
+  vi.mocked(financeService.getCategories).mockResolvedValue([expense, income]);
+  vi.mocked(financeService.getTransactions).mockResolvedValue([]);
+  vi.mocked(installmentService.getPurchases).mockResolvedValue([]);
+  vi.mocked(recurringService.getOccurrenceSchedule).mockResolvedValue(schedule());
+});
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
 });
 
 describe('planejamento mensal', () => {
   it('cadastra em centavos, mostra a conta fixa e recalcula ao pausar', async () => {
     const user = userEvent.setup();
     let saved: RecurringTransaction | null = null;
-    const fetchMock = vi.fn(async (path: string, options?: RequestInit) => {
-      if (path === '/api/auth/session') return session();
-      if (path === '/api/categories') return json({ categories: [expense, income] });
-      if (path === '/api/recurring-transactions' && options?.method === 'POST') {
-        saved = { ...fixture(), ...JSON.parse(options.body as string) };
-        return json({ recurringTransaction: saved }, 201);
-      }
-      if (path === '/api/recurring-transactions')
-        return json({ recurringTransactions: saved ? [saved] : [] });
-      if (path.startsWith('/api/transactions?')) return json({ transactions: [] });
-      if (path === '/api/installment-purchases') return json({ purchases: [] });
-      if (path === '/api/recurring-transactions/recurring-a' && options?.method === 'PATCH') {
-        saved = { ...saved!, ...JSON.parse(options.body as string) };
-        return json({ recurringTransaction: saved });
-      }
-      if (path.startsWith('/api/recurring-transactions/occurrences?')) {
-        const month = new URL(path, 'http://localhost').searchParams.get('month')!;
-        return json({
-          startDate: `${month}-01`,
-          endDate: `${month}-28`,
-          projectionOnly: false,
-          expectedIncome: 0,
-          expectedExpense: saved?.active ? 9990 : 0,
-          expectedBalance: saved?.active ? -9990 : 0,
-          occurrences: saved?.active
-            ? [
-                {
-                  key: `${saved.id}:${month}-28`,
-                  recurringId: saved.id,
-                  description: saved.description,
-                  category: expense,
-                  type: 'EXPENSE',
-                  amount: 9990,
-                  date: `${month}-28`,
-                  includeInProjection: true,
-                },
-              ]
-            : [],
-        });
-      }
-      throw new Error(`Requisição inesperada: ${path}`);
+    vi.mocked(recurringService.saveRecurring).mockImplementation(async (input) => {
+      saved = { ...fixture(), ...input };
+      return saved;
     });
-    vi.stubGlobal('fetch', fetchMock);
+    vi.mocked(recurringService.getRecurrences).mockImplementation(async () =>
+      saved ? [saved] : [],
+    );
+    vi.mocked(recurringService.setRecurringActive).mockImplementation(async (_id, active) => {
+      saved = { ...saved!, active };
+      return saved;
+    });
+    vi.mocked(recurringService.getOccurrenceSchedule).mockImplementation(async (month) =>
+      saved?.active
+        ? {
+            ...schedule(9990),
+            occurrences: [
+              {
+                key: `${saved.id}:${month}-28`,
+                recurringId: saved.id,
+                description: saved.description,
+                category: expense,
+                type: 'EXPENSE',
+                amount: 9990,
+                date: `${month}-28`,
+                includeInProjection: true,
+              },
+            ],
+          }
+        : schedule(),
+    );
     mount('/planning/new');
     await screen.findByRole('option', { name: 'Assinaturas' });
     await user.type(screen.getByLabelText('Descrição'), 'Internet');
@@ -112,15 +122,16 @@ describe('planejamento mensal', () => {
     await user.type(screen.getByLabelText('Começar em'), '2026-01-01');
     await user.click(screen.getByRole('button', { name: 'Salvar item mensal' }));
     expect(await screen.findByRole('heading', { name: 'Planejamento' })).toBeInTheDocument();
-    const call = fetchMock.mock.calls.find(([, options]) => options?.method === 'POST');
-    expect(JSON.parse(call![1]!.body as string)).toMatchObject({
-      amount: 9990,
-      dayOfMonth: 31,
-      endDate: null,
-      active: true,
-      includeInProjection: true,
-    });
-    expect(new Headers(call![1]!.headers).get('x-csrf-token')).toBe('csrf-a');
+    expect(recurringService.saveRecurring).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amount: 9990,
+        dayOfMonth: 31,
+        endDate: null,
+        active: true,
+        includeInProjection: true,
+      }),
+      undefined,
+    );
     await user.click(screen.getByText('Gerenciar itens mensais'));
     await user.click(await screen.findByRole('button', { name: 'Pausar' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Item mensal pausado');
@@ -131,19 +142,9 @@ describe('planejamento mensal', () => {
   it('edita tipo e categoria, remove término e preserva as configurações internas', async () => {
     const user = userEvent.setup();
     const current = { ...fixture(), endDate: '2026-12-31', includeInProjection: false };
-    const fetchMock = vi.fn(async (path: string, options?: RequestInit) => {
-      if (path === '/api/auth/session') return session();
-      if (path === '/api/categories') return json({ categories: [expense, income] });
-      if (path === '/api/recurring-transactions/recurring-a')
-        return json({ recurringTransaction: current });
-      if (path === '/api/recurring-transactions') return json({ recurringTransactions: [current] });
-      if (path.startsWith('/api/transactions?')) return json({ transactions: [] });
-      if (path === '/api/installment-purchases') return json({ purchases: [] });
-      if (path.includes('/occurrences?'))
-        return json({ expectedIncome: 0, expectedExpense: 0, expectedBalance: 0, occurrences: [] });
-      throw new Error(`Requisição inesperada: ${path} ${options?.method}`);
-    });
-    vi.stubGlobal('fetch', fetchMock);
+    vi.mocked(recurringService.getRecurring).mockResolvedValue(current);
+    vi.mocked(recurringService.getRecurrences).mockResolvedValue([current]);
+    vi.mocked(recurringService.saveRecurring).mockResolvedValue(current);
     mount('/planning/recurring-a/edit');
     await screen.findByDisplayValue('Internet');
     await screen.findByRole('option', { name: 'Assinaturas' });
@@ -153,36 +154,28 @@ describe('planejamento mensal', () => {
     await user.clear(screen.getByLabelText('Repetir até (opcional)'));
     await user.click(screen.getByRole('button', { name: 'Salvar item mensal' }));
     await waitFor(() =>
-      expect(fetchMock.mock.calls.some(([, options]) => options?.method === 'PATCH')).toBe(true),
+      expect(recurringService.saveRecurring).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'INCOME',
+          categoryId: income.id,
+          endDate: null,
+          includeInProjection: false,
+        }),
+        'recurring-a',
+      ),
     );
-    const call = fetchMock.mock.calls.find(([, options]) => options?.method === 'PATCH');
-    expect(JSON.parse(call![1]!.body as string)).toMatchObject({
-      type: 'INCOME',
-      categoryId: income.id,
-      endDate: null,
-      includeInProjection: false,
-    });
   });
 
   it('pede confirmação antes de excluir e invalida a lista após exclusão', async () => {
     const user = userEvent.setup();
     let deleted = false;
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    const fetchMock = vi.fn(async (path: string, options?: RequestInit) => {
-      if (path === '/api/auth/session') return session();
-      if (path === '/api/recurring-transactions/recurring-a' && options?.method === 'DELETE') {
-        deleted = true;
-        return json(null, 204);
-      }
-      if (path === '/api/recurring-transactions')
-        return json({ recurringTransactions: deleted ? [] : [fixture()] });
-      if (path.startsWith('/api/transactions?')) return json({ transactions: [] });
-      if (path === '/api/installment-purchases') return json({ purchases: [] });
-      if (path.includes('/occurrences?'))
-        return json({ expectedIncome: 0, expectedExpense: 0, expectedBalance: 0, occurrences: [] });
-      throw new Error(`Requisição inesperada: ${path}`);
+    vi.mocked(recurringService.getRecurrences).mockImplementation(async () =>
+      deleted ? [] : [fixture()],
+    );
+    vi.mocked(recurringService.deleteRecurring).mockImplementation(async () => {
+      deleted = true;
     });
-    vi.stubGlobal('fetch', fetchMock);
     mount('/planning');
     await user.click(await screen.findByText('Gerenciar itens mensais'));
     await user.click(await screen.findByRole('button', { name: 'Excluir' }));

@@ -5,7 +5,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../../App';
 import { AppProviders } from '../../app/providers';
+import * as financeService from '../finance/finance.service';
+import * as installmentService from './installment.service';
 import type { InstallmentPurchase } from './installment.types';
+
+vi.mock(import('../auth/auth.service'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSession: async () => ({ user: { id: 'a', name: 'Ana', email: 'ana@example.com' } }),
+  onSessionUserChange: () => () => {},
+}));
+vi.mock('../finance/finance.service');
+vi.mock('./installment.service');
 
 const category = {
   id: 'category-a',
@@ -42,9 +52,6 @@ function purchaseFixture(): InstallmentPurchase {
     status: 'ACTIVE',
   };
 }
-function json(body: unknown, status = 200) {
-  return { ok: status < 400, status, json: async () => structuredClone(body) };
-}
 function mount(path: string) {
   render(
     <MemoryRouter initialEntries={[path]}>
@@ -57,24 +64,22 @@ function mount(path: string) {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
 });
 
 describe('fluxo de parcelamentos', () => {
-  it('cadastra a compra, paga e reabre uma parcela com CSRF e feedback', async () => {
+  it('cadastra a compra, paga e reabre uma parcela com feedback', async () => {
     const user = userEvent.setup();
     const fixture = purchaseFixture();
-    const fetchMock = vi.fn(async (path: string, options?: RequestInit) => {
-      if (path === '/api/auth/session')
-        return json({
-          user: { id: 'a', name: 'Ana', email: 'ana@example.com' },
-          csrfToken: 'csrf-a',
-        });
-      if (path === '/api/categories') return json({ categories: [category] });
-      if (path === '/api/installment-purchases' && options?.method === 'POST')
-        return json({ purchase: fixture }, 201);
-      if (path === '/api/installment-purchases/purchase-a') return json({ purchase: fixture });
-      if (path === '/api/installments/part-1/pay') {
+    vi.mocked(financeService.getCategories).mockResolvedValue([category]);
+    vi.mocked(installmentService.savePurchase).mockImplementation(async () =>
+      structuredClone(fixture),
+    );
+    vi.mocked(installmentService.getPurchase).mockImplementation(async () =>
+      structuredClone(fixture),
+    );
+    vi.mocked(installmentService.changeInstallment).mockImplementation(async (_id, action) => {
+      if (action === 'reopen') Object.assign(fixture, purchaseFixture());
+      else {
         Object.assign(fixture.installments[0], { paidAt: '2026-10-19T15:00:00Z', status: 'PAID' });
         Object.assign(fixture, {
           paidCount: 1,
@@ -84,15 +89,9 @@ describe('fluxo de parcelamentos', () => {
           progressPercent: 33.33,
           nextInstallment: fixture.installments[1],
         });
-        return json({ purchase: fixture });
       }
-      if (path === '/api/installments/part-1/reopen') {
-        Object.assign(fixture, purchaseFixture());
-        return json({ purchase: fixture });
-      }
-      throw new Error(`Requisição inesperada: ${path}`);
+      return structuredClone(fixture);
     });
-    vi.stubGlobal('fetch', fetchMock);
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     mount('/installments/new');
     await screen.findByRole('option', { name: 'Eletrônicos' });
@@ -105,12 +104,10 @@ describe('fluxo de parcelamentos', () => {
     await user.type(screen.getByLabelText('Primeiro vencimento'), '2027-01-28');
     await user.click(screen.getByRole('button', { name: 'Salvar parcelamento' }));
     expect(await screen.findByRole('heading', { name: 'Notebook' })).toBeInTheDocument();
-    const creation = fetchMock.mock.calls.find(([, options]) => options?.method === 'POST');
-    expect(JSON.parse(creation![1]!.body as string)).toMatchObject({
-      totalAmount: 10_000,
-      installmentCount: 3,
-    });
-    expect(new Headers(creation![1]!.headers).get('x-csrf-token')).toBe('csrf-a');
+    expect(installmentService.savePurchase).toHaveBeenCalledWith(
+      expect.objectContaining({ totalAmount: 10_000, installmentCount: 3 }),
+      undefined,
+    );
     await user.click(screen.getAllByRole('button', { name: 'Marcar paga' })[0]);
     expect(await screen.findByRole('status')).toHaveTextContent('Parcela paga.');
     expect(screen.getByText('1 de 3 pagas')).toBeInTheDocument();
@@ -123,14 +120,7 @@ describe('fluxo de parcelamentos', () => {
   });
 
   it('orienta o primeiro cadastro quando não existem compras', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (path: string) =>
-        path === '/api/auth/session'
-          ? json({ user: { id: 'a', name: 'Ana', email: 'ana@example.com' }, csrfToken: 'csrf-a' })
-          : json({ purchases: [] }),
-      ),
-    );
+    vi.mocked(installmentService.getPurchases).mockResolvedValue([]);
     mount('/installments');
     expect(
       await screen.findByRole('heading', { name: 'Você ainda não possui parcelamentos' }),

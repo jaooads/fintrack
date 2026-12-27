@@ -4,31 +4,24 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../../App';
 import { AppProviders } from '../../app/providers';
+import * as financeService from './finance.service';
 
-function json(body: unknown) {
-  return { ok: true, status: 200, json: async () => structuredClone(body) };
-}
+vi.mock(import('../auth/auth.service'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  getSession: async () => ({ user: { id: 'a', name: 'Ana', email: 'ana@example.com' } }),
+  onSessionUserChange: () => () => {},
+}));
+vi.mock('./finance.service');
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
 });
 
 describe('dashboard financeiro', () => {
   it('mostra disponibilidade, composição, categorias e compromissos sem poluir a tela', async () => {
-    const fetchMock = vi.fn(async (path: string) => {
-      if (path === '/api/auth/session') {
-        return json({
-          user: { id: 'user-a', name: 'Ana', email: 'ana@example.com' },
-          csrfToken: 'csrf-a',
-        });
-      }
-      if (path === '/api/dashboard?month=2026-10') return json(dashboardFixture());
-      if (path === '/api/projection?startMonth=2026-11&months=6') return json(projectionFixture());
-      throw new Error(`Requisição inesperada: ${path}`);
-    });
-    vi.stubGlobal('fetch', fetchMock);
+    vi.mocked(financeService.getDashboard).mockResolvedValue(dashboardFixture());
+    vi.mocked(financeService.getProjection).mockResolvedValue(projectionFixture());
 
     render(
       <MemoryRouter initialEntries={['/dashboard?month=2026-10']}>
@@ -38,6 +31,8 @@ describe('dashboard financeiro', () => {
       </MemoryRouter>,
     );
 
+    await vi.waitFor(() => expect(financeService.getProjection).toHaveBeenCalledWith('2026-11', 6));
+    expect(financeService.getDashboard).toHaveBeenCalledWith('2026-10');
     const summary = await screen.findByRole('region', { name: 'Resumo financeiro' });
     expect(screen.getByRole('heading', { name: 'Outubro de 2026' })).toBeInTheDocument();
     expect(within(summary).getByText('Disponível no mês')).toBeInTheDocument();

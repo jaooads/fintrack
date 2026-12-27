@@ -5,15 +5,16 @@ import { Link, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
 
 import { AuthShell } from '../features/auth/AuthShell';
+import { newPasswordSchema } from '../features/auth/password.schema';
 import { useAuth } from '../features/auth/useAuth';
 import { ApiError } from '../lib/api';
-import { ErrorMessage, FormField } from './LoginPage';
+import { ErrorMessage, FormField, SuccessMessage } from './LoginPage';
 
 const registerSchema = z
   .object({
     name: z.string().trim().min(2, 'Informe seu nome.').max(80),
     email: z.email('Informe um e-mail válido.'),
-    password: z.string().min(10, 'Use pelo menos 10 caracteres.').max(128),
+    password: newPasswordSchema,
     passwordConfirmation: z.string(),
   })
   .refine((values) => values.password === values.passwordConfirmation, {
@@ -27,6 +28,7 @@ export function RegisterPage() {
   const navigate = useNavigate();
   const { register: createAccount } = useAuth();
   const [serverError, setServerError] = useState<string | null>(null);
+  const [emailSent, setEmailSent] = useState(false);
   const {
     register,
     handleSubmit,
@@ -37,8 +39,9 @@ export function RegisterPage() {
     setServerError(null);
 
     try {
-      await createAccount(input);
-      navigate('/dashboard', { replace: true });
+      const session = await createAccount(input);
+      if (session) navigate('/dashboard', { replace: true });
+      else setEmailSent(true);
     } catch (error) {
       setServerError(
         error instanceof ApiError ? error.message : 'Não foi possível criar sua conta.',
@@ -59,41 +62,45 @@ export function RegisterPage() {
         </>
       }
     >
-      <form className="space-y-5" onSubmit={onSubmit} noValidate>
-        <FormField
-          label="Nome"
-          autoComplete="name"
-          error={errors.name?.message}
-          {...register('name')}
-        />
-        <FormField
-          label="E-mail"
-          type="email"
-          autoComplete="email"
-          error={errors.email?.message}
-          {...register('email')}
-        />
-        <FormField
-          label="Senha"
-          type="password"
-          autoComplete="new-password"
-          error={errors.password?.message}
-          {...register('password')}
-        />
-        <FormField
-          label="Confirme a senha"
-          type="password"
-          autoComplete="new-password"
-          error={errors.passwordConfirmation?.message}
-          {...register('passwordConfirmation')}
-        />
+      {emailSent ? (
+        <SuccessMessage message="Enviamos um link de confirmação para o seu e-mail. Se ele já tiver uma conta neste ambiente, entre com a senha atual ou use “Esqueci minha senha”." />
+      ) : (
+        <form className="space-y-5" onSubmit={onSubmit} noValidate>
+          <FormField
+            label="Nome"
+            autoComplete="name"
+            error={errors.name?.message}
+            {...register('name')}
+          />
+          <FormField
+            label="E-mail"
+            type="email"
+            autoComplete="email"
+            error={errors.email?.message}
+            {...register('email')}
+          />
+          <FormField
+            label="Senha"
+            type="password"
+            autoComplete="new-password"
+            error={errors.password?.message}
+            {...register('password')}
+          />
+          <FormField
+            label="Confirme a senha"
+            type="password"
+            autoComplete="new-password"
+            error={errors.passwordConfirmation?.message}
+            {...register('passwordConfirmation')}
+          />
 
-        {serverError && <ErrorMessage message={serverError} />}
+          {serverError && <ErrorMessage message={serverError} />}
 
-        <button className="primary-button" disabled={isSubmitting} type="submit">
-          {isSubmitting ? 'Criando conta…' : 'Criar conta'}
-        </button>
-      </form>
+          <button className="primary-button" disabled={isSubmitting} type="submit">
+            {isSubmitting ? 'Criando conta…' : 'Criar conta'}
+          </button>
+        </form>
+      )}
     </AuthShell>
   );
 }

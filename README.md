@@ -9,12 +9,12 @@ próximos meses.
 **Fase 7 — Projeção financeira**
 
 - React, TypeScript e Vite;
-- Express e TypeScript;
-- TypeORM com `better-sqlite3`;
+- Supabase (PostgreSQL e Auth) acessado direto do navegador;
+- publicação no GitHub Pages;
 - Tailwind CSS;
 - ESLint, Prettier e Vitest;
-- cadastro, login, sessão persistente e logout;
-- rotas privadas e isolamento da identidade pelo backend;
+- cadastro, login, sessão persistente, logout e redefinição de senha;
+- rotas privadas e isolamento dos dados por usuário com Row Level Security;
 - categorias padrão e personalizadas por usuário;
 - CRUD de receitas e despesas com valores inteiros em centavos;
 - filtros por mês, ano, período, tipo e categoria;
@@ -23,49 +23,69 @@ próximos meses.
 - compras parceladas com cronograma individual, pagamentos e reabertura;
 - acompanhamento de parcelas pagas, atrasadas, saldo restante e último vencimento;
 - receitas e despesas recorrentes com vigência, ativação e opção de projeção;
-- agenda mensal prevista, calculada no backend sem gerar lançamentos antecipadamente;
+- agenda mensal prevista, calculada sem gerar lançamentos antecipadamente;
 - planejamento mensal inspirado em planilha, separado em receitas, despesas fixas,
   parcelas, despesas variáveis e valor disponível;
 - projeção de 6 ou 12 meses com renda esperada, contas mensais, parcelas futuras e eventos
-  de quitação;
-- health check integrado entre frontend, API e banco.
+  de quitação.
 
-## Autenticação
+## Arquitetura
 
-- senhas protegidas com Argon2id;
-- tokens de sessão aleatórios armazenados apenas como hash no SQLite;
-- cookie `HttpOnly`, `SameSite=Lax` e `Secure` em produção;
-- proteção CSRF nas ações autenticadas;
-- rate limiting nos endpoints públicos de autenticação;
-- respostas de login que não revelam se um e-mail está cadastrado.
+O GitHub Pages só serve arquivos estáticos, então não há servidor próprio: o frontend
+conversa diretamente com o Supabase.
 
-As rotas da API são declaradas centralmente em `backend/src/route.ts`. Controllers tratam
-HTTP e services concentram regras de negócio e persistência transacional.
+- As contas ficam no Supabase Auth, que guarda apenas o hash bcrypt das senhas.
+- Os dados ficam no schema `fintrack`, separado dos demais sistemas do mesmo projeto.
+- O RLS garante, no banco, que cada usuário só acesse as próprias linhas. Visitantes sem
+  login não têm acesso a nada.
+- Parcelas são criadas, pagas e reabertas por funções SQL, para que a parcela e a despesa
+  vinculada mudem sempre juntas.
+- Dashboard, projeção e agenda são calculados no navegador a partir desses dados.
 
-## Requisitos
+A pasta `backend` é a versão anterior, com Express e SQLite. O site não a utiliza mais.
 
-- Node.js 24 ou versão LTS compatível;
-- npm 11 ou superior.
+### O que é compartilhado entre os sistemas do mesmo projeto Supabase
+
+Os usuários são únicos por projeto: quem já tem conta em outro sistema entra no FinTrack com
+o mesmo e-mail e senha, e redefinir a senha aqui vale para todos. Também são comuns os modelos
+de e-mail, o SMTP e a exigência de confirmar o e-mail. Os dados do FinTrack não se misturam.
+
+## Configurando o Supabase
+
+1. **SQL Editor:** execute o conteúdo de `supabase/fintrack.sql` uma única vez.
+2. **Project Settings → Data API → Exposed schemas:** acrescente `fintrack`, sem remover os
+   schemas que já estão na lista.
+3. **Authentication → URL Configuration → Redirect URLs:** acrescente
+   `https://jaooads.github.io/fintrack/**` e `http://localhost:5173/**`. Não altere a
+   **Site URL** se ela for usada por outro sistema.
+4. **Authentication → Emails → SMTP Settings:** configure um SMTP próprio. O envio padrão do
+   Supabase serve só para testes e recusa endereços de fora da equipe do projeto, então os
+   demais usuários não receberiam os links de confirmação e de redefinição.
+
+## Publicando no GitHub Pages
+
+1. **Settings → Pages → Source:** escolha **GitHub Actions**. Em repositório privado, o Pages
+   exige um plano pago do GitHub.
+2. **Settings → Secrets and variables → Actions → Variables:** crie `VITE_SUPABASE_URL` e
+   `VITE_SUPABASE_PUBLISHABLE_KEY`.
+3. Envie para a branch `main`. O workflow `.github/workflows/deploy.yml` testa, compila e
+   publica em `https://jaooads.github.io/fintrack/`.
+
+A chave _publishable_ (ou _anon_) é pública por natureza. Nunca use a _secret_ ou
+_service_role_: ela ignora o RLS de todos os sistemas do projeto. A compilação recusa essas
+chaves.
 
 ## Executando localmente
 
-```bash
+Requer Node.js 24 e npm 11 ou superior.
+
+```powershell
 npm install
-cp backend/.env.example backend/.env
+Copy-Item frontend/.env.example frontend/.env.local
 npm run dev
 ```
 
-No Windows PowerShell, crie o arquivo de ambiente com:
-
-```powershell
-Copy-Item backend/.env.example backend/.env
-```
-
-O frontend ficará disponível em `http://localhost:5173` e a API em
-`http://localhost:3000`.
-
-O valor de `SESSION_SECRET` do `.env.example` é apenas ilustrativo. Em produção ele deverá
-ser substituído por um segredo aleatório com pelo menos 32 caracteres.
+Preencha `frontend/.env.local` antes de iniciar. O app abre em `http://localhost:5173`.
 
 ## Scripts
 
@@ -78,68 +98,12 @@ npm run format:check
 npm test
 ```
 
-Os comandos de migration estão disponíveis no workspace `backend`.
-
-```bash
-npm run db:migration:show --workspace @fintrack/backend
-npm run db:migration:run --workspace @fintrack/backend
-npm run db:migration:revert --workspace @fintrack/backend
-```
-
-`synchronize` permanece desativado. Alterações do schema são feitas por migrations
-versionadas. As migrations atuais criam `users`, `auth_accounts`, `sessions`, `categories`,
-`transactions`, `installment_purchases`, `installments` e `recurring_transactions`. O servidor
-executa as migrations pendentes ao iniciar. As migrations preservam os lançamentos existentes.
+Os testes executam `supabase/fintrack.sql` em um PostgreSQL embutido (PGlite), sem acessar o
+Supabase real.
 
 Valores monetários são persistidos como centavos inteiros. A data de um lançamento é uma
 data financeira no formato `AAAA-MM-DD`, separada dos timestamps técnicos de criação e
 atualização.
-
-## Endpoints atuais
-
-```text
-GET  /api/health
-POST /api/auth/register
-POST /api/auth/login
-GET  /api/auth/session
-POST /api/auth/logout
-GET  /api/me
-
-GET    /api/categories
-POST   /api/categories
-PATCH  /api/categories/:id
-DELETE /api/categories/:id
-
-GET    /api/transactions
-POST   /api/transactions
-GET    /api/transactions/:id
-PATCH  /api/transactions/:id
-DELETE /api/transactions/:id
-
-GET /api/dashboard?month=AAAA-MM
-GET /api/projection?startMonth=AAAA-MM&months=6
-
-GET    /api/installment-purchases
-POST   /api/installment-purchases
-GET    /api/installment-purchases/:id
-PATCH  /api/installment-purchases/:id
-DELETE /api/installment-purchases/:id
-PATCH  /api/installments/:id/pay
-PATCH  /api/installments/:id/reopen
-
-GET    /api/recurring-transactions
-POST   /api/recurring-transactions
-GET    /api/recurring-transactions/occurrences
-GET    /api/recurring-transactions/:id
-PATCH  /api/recurring-transactions/:id
-DELETE /api/recurring-transactions/:id
-```
-
-`GET /api/transactions` aceita `month`, `year`, `startDate`, `endDate`, `type` e
-`categoryId`. Filtros mensais, anuais e por período não devem ser combinados entre si.
-
-Todas as consultas financeiras obtêm o `userId` da sessão autenticada. Um identificador de
-usuário enviado pelo cliente não é usado para definir a propriedade dos dados.
 
 ## Regras do dashboard
 
@@ -156,7 +120,7 @@ e os cinco lançamentos mais recentes.
 
 ## Regras da projeção financeira
 
-A projeção é calculada no backend e não cria registros futuros no banco. Ela aceita um mês
+A projeção é calculada no navegador e não cria registros futuros no banco. Ela aceita um mês
 inicial e um período de 1 a 24 meses; a interface oferece atalhos simples para 6 ou 12 meses.
 Cada mês apresenta renda esperada, contas mensais, parcelas, total comprometido e disponível
 estimado, sempre em centavos inteiros.
@@ -202,25 +166,9 @@ parcelas pagas sejam reabertas. Categorias vinculadas a compras não podem ser e
 ter seu tipo alterado. Alterar total, quantidade ou primeiro vencimento de uma compra sem
 pagamentos regenera seu cronograma.
 
-Exemplo de cadastro (a sessão e o cabeçalho `x-csrf-token` são obrigatórios):
-
-```json
-{
-  "description": "Notebook",
-  "categoryId": "UUID-da-categoria-de-despesa",
-  "totalAmount": 10000,
-  "installmentCount": 3,
-  "firstDueDate": "2027-01-31"
-}
-```
-
-Os endpoints de pagamento e reabertura recebem `{}` como corpo JSON. Para testar na
+Para testar na
 interface: **Parcelamentos → Novo parcelamento → Ver parcelas → Marcar paga → Reabrir**.
 Confira a alteração correspondente em **Lançamentos** e no resumo do mês atual.
-
-`npm test` cobre distribuição dos centavos, calendários, status, isolamento multiusuário,
-pagamentos simultâneos, rollback de falhas e preservação de lançamentos na migration.
-O teste de interface exercita cadastro, pagamento e reabertura com API simulada.
 
 ## Regras das recorrências
 
@@ -251,53 +199,16 @@ Uma regra inativa não produz ocorrências. `includeInProjection: false` mantém
 agenda comum, mas a exclui de consultas com `projectionOnly=true`. Essa opção prepara os
 dados para a projeção financeira sem remover o item do planejamento mensal.
 
-`GET /api/recurring-transactions/occurrences` aceita:
-
-- `month=2028-02`, convertido em 01/02 a 29/02;
-- ou `startDate=2026-01-01&endDate=2026-03-31` (ambas obrigatórias quando usadas);
-- `projectionOnly=true` ou `false`, opcional, com padrão `false`.
-
-Sem filtro de datas, utiliza o mês atual de `America/Sao_Paulo`. Não combine `month` com
-um período. Cada consulta cobre no máximo 24 meses-calendário, com limites inclusivos.
-A resposta contém `expectedIncome`, `expectedExpense`, `expectedBalance` e `occurrences`,
-com valores inteiros em centavos. Os totais são de recorrências esperadas, e não o saldo
-disponível nem confirmação de pagamento.
-
-Exemplo de cadastro:
-
-```json
-{
-  "description": "Internet",
-  "categoryId": "UUID-da-categoria-de-despesa",
-  "type": "EXPENSE",
-  "amount": 9990,
-  "dayOfMonth": 31,
-  "startDate": "2026-01-01",
-  "endDate": null,
-  "active": true,
-  "includeInProjection": true
-}
-```
-
-`active` e `includeInProjection` assumem `true` no cadastro quando omitidos. `endDate`
-assume `null`; envie `null` em uma edição para remover o término. Para ativar ou desativar,
-use `PATCH /api/recurring-transactions/:id` com `{ "active": true }` ou `false`. Todas as
-mutações exigem sessão e CSRF. As declarações das rotas permanecem em `backend/src/route.ts`.
-
 Para conferir: **Planejamento → Novo item mensal**, cadastre uma despesa fixa no dia 31 com
 início em 01/01/2026 e consulte fevereiro e março de 2026. Os vencimentos serão 28/02 e
-31/03. Em **Gerenciar itens mensais**, pause o item e confirme que ele sai do mês. Os testes
-cobrem essas regras, isolamento entre usuários, composição do valor disponível e o fluxo de
-interface com API simulada.
+31/03. Em **Gerenciar itens mensais**, pause o item e confirme que ele sai do mês.
 
 ## Estrutura
 
 ```text
 fintrack/
-├── frontend/
-├── backend/
+├── frontend/   # site publicado no GitHub Pages
+├── supabase/   # schema, RLS e funções SQL
+├── backend/    # versão anterior (Express e SQLite), não utilizada pelo site
 └── README.md
 ```
-
-O deploy será definido posteriormente, com AWS Lightsail como opção principal para manter
-o frontend, a API e o SQLite no mesmo servidor.

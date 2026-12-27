@@ -4,8 +4,10 @@ import { AppLayout } from './components/layout/AppLayout';
 import { GuestRoute, ProtectedRoute } from './features/auth/ProtectedRoute';
 import { CategoriesPage } from './pages/CategoriesPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { TransactionFormPage } from './pages/TransactionFormPage';
 import { TransactionsPage } from './pages/TransactionsPage';
 import { InstallmentsPage } from './pages/InstallmentsPage';
@@ -20,7 +22,11 @@ export function App() {
       <Route element={<GuestRoute />}>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       </Route>
+
+      {/* Fora das rotas de visitante: o link do e-mail já abre uma sessão temporária. */}
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
 
       <Route element={<ProtectedRoute />}>
         <Route element={<AppLayout />}>
