@@ -1,7 +1,7 @@
 import { financialToday } from '../../utils/financial-date';
 import type { Installment, InstallmentPurchase, PurchaseInput } from './installment.types';
 
-export type PurchaseRow = PurchaseInput &
+export type PurchaseRow = Omit<PurchaseInput, 'paidInstallments'> &
   Pick<InstallmentPurchase, 'id' | 'category'> & {
     installments: Array<Omit<Installment, 'status'>>;
   };

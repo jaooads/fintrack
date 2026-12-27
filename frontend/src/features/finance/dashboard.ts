@@ -32,6 +32,19 @@ export function buildDashboard(
     unpaidDueInstallments.map(({ installment }) => installment.amount),
   );
   const installmentPayments = safeSum(installmentTransactions.map((item) => item.amount));
+  // Parcelas do cartão não geram despesa: a saída já está no lançamento da fatura.
+  const paidCardInstallments = purchases
+    .filter((purchase) => purchase.paymentMethod === 'CREDIT_CARD')
+    .flatMap((purchase) =>
+      purchase.installments
+        .filter((installment) => installment.paidAt)
+        .map((installment) => ({
+          installment,
+          purchase,
+          paymentDate: financialToday(new Date(installment.paidAt!)),
+        })),
+    )
+    .filter(({ paymentDate }) => paymentDate.startsWith(`${month}-`));
   const installmentTotal = safeSum([unpaidDueTotal, installmentPayments]);
   const income = safeSum([monthlyIncome, registeredIncome]);
   const committed = safeSum([fixedExpenses, unpaidDueTotal]);
@@ -112,6 +125,16 @@ export function buildDashboard(
         status: 'PAID' as const,
       };
     }),
+    ...paidCardInstallments.map(({ installment, purchase, paymentDate }) => ({
+      key: installment.id,
+      resourceId: purchase.id,
+      description: `${purchase.description} (${installment.number}/${purchase.installmentCount})`,
+      category: purchase.category.name,
+      amount: installment.amount,
+      date: paymentDate,
+      source: 'INSTALLMENT' as const,
+      status: 'PAID' as const,
+    })),
   ]
     .sort(
       (a, b) =>
@@ -132,7 +155,10 @@ export function buildDashboard(
       .length,
     remainingAmount: safeSum(unpaidInstallments.map((installment) => installment.amount)),
     dueThisMonth: safeSum(dueInstallments.map(({ installment }) => installment.amount)),
-    paidThisMonth: installmentPayments,
+    paidThisMonth: safeSum([
+      installmentPayments,
+      ...paidCardInstallments.map(({ installment }) => installment.amount),
+    ]),
   };
 
   return {

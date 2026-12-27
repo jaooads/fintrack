@@ -51,6 +51,7 @@ const purchase = summarizePurchase(
     totalAmount: 10_000,
     installmentCount: 3,
     firstDueDate: '2026-01-31',
+    paymentMethod: 'DIRECT',
     // Fora de ordem de propósito: a API não garante a ordem das linhas aninhadas.
     installments: [
       { id: 'p3', number: 3, amount: 3333, dueDate: '2026-03-31', paidAt: null },
@@ -123,6 +124,16 @@ describe('regras financeiras', () => {
     });
     expect(summary.payments.map((item) => item.status)).toContain('OVERDUE');
     expect(summary.payments.map((item) => item.status)).toContain('PAID');
+  });
+
+  it('mostra a parcela do cartão como paga sem somá-la às despesas', () => {
+    const card = { ...purchase, paymentMethod: 'CREDIT_CARD' as const };
+    const period = { startDate: '2026-02-01', endDate: '2026-02-28', projectionOnly: false };
+    const summary = buildDashboard('2026-02', buildSchedule([], period), [], [card], '2026-02-15');
+    // Só a parcela 2, ainda em aberto; a parcela 1 já está na fatura.
+    expect(summary.expense).toBe(3333);
+    expect(summary.installmentSummary.paidThisMonth).toBe(3334);
+    expect(summary.payments.map((item) => item.status)).toEqual(['PAID', 'PENDING']);
   });
 
   it('projeta os meses e avisa quando o parcelamento termina', () => {

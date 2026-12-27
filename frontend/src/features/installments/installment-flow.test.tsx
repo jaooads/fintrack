@@ -41,6 +41,7 @@ function purchaseFixture(): InstallmentPurchase {
     totalAmount: 10_000,
     installmentCount: 3,
     firstDueDate: '2027-01-28',
+    paymentMethod: 'DIRECT',
     installments,
     paidCount: 0,
     remainingCount: 3,
@@ -100,12 +101,18 @@ describe('fluxo de parcelamentos', () => {
     await user.type(screen.getByLabelText('Valor total da compra'), '100,00');
     await user.clear(screen.getByLabelText('Quantidade de parcelas'));
     await user.type(screen.getByLabelText('Quantidade de parcelas'), '3');
+    expect(screen.getByLabelText('Parcelas já pagas')).toHaveValue(0);
     await user.clear(screen.getByLabelText('Primeiro vencimento'));
     await user.type(screen.getByLabelText('Primeiro vencimento'), '2027-01-28');
     await user.click(screen.getByRole('button', { name: 'Salvar parcelamento' }));
     expect(await screen.findByRole('heading', { name: 'Notebook' })).toBeInTheDocument();
     expect(installmentService.savePurchase).toHaveBeenCalledWith(
-      expect.objectContaining({ totalAmount: 10_000, installmentCount: 3 }),
+      expect.objectContaining({
+        totalAmount: 10_000,
+        installmentCount: 3,
+        paidInstallments: 0,
+        paymentMethod: 'DIRECT',
+      }),
       undefined,
     );
     await user.click(screen.getAllByRole('button', { name: 'Marcar paga' })[0]);
@@ -116,6 +123,48 @@ describe('fluxo de parcelamentos', () => {
     expect(screen.getByText('0 de 3 pagas')).toBeInTheDocument();
     expect(window.confirm).toHaveBeenCalledWith(
       expect.stringContaining('remover a despesa vinculada'),
+    );
+  });
+
+  it('corrige uma compra paga para fatura sem mudar os demais dados', async () => {
+    const user = userEvent.setup();
+    const fixture = purchaseFixture();
+    Object.assign(fixture.installments[0], { paidAt: '2026-10-19T15:00:00Z', status: 'PAID' });
+    Object.assign(fixture, {
+      paidCount: 1,
+      remainingCount: 2,
+      paidAmount: 3334,
+      remainingAmount: 6666,
+    });
+    vi.mocked(financeService.getCategories).mockResolvedValue([category]);
+    vi.mocked(installmentService.getPurchase).mockImplementation(async () =>
+      structuredClone(fixture),
+    );
+    vi.mocked(installmentService.savePurchase).mockClear();
+    vi.mocked(installmentService.savePurchase).mockImplementation(async (input) => {
+      fixture.paymentMethod = input.paymentMethod;
+      return structuredClone(fixture);
+    });
+
+    mount('/installments/purchase-a/edit');
+    expect(await screen.findByLabelText('Descrição')).toBeDisabled();
+    await user.selectOptions(
+      screen.getByLabelText('Como as parcelas entram no saldo?'),
+      'CREDIT_CARD',
+    );
+    await user.click(screen.getByRole('button', { name: 'Salvar parcelamento' }));
+
+    await screen.findByRole('heading', { name: 'Notebook' });
+    expect(installmentService.savePurchase).toHaveBeenCalledWith(
+      {
+        description: 'Notebook',
+        categoryId: category.id,
+        totalAmount: 10_000,
+        installmentCount: 3,
+        firstDueDate: '2027-01-28',
+        paymentMethod: 'CREDIT_CARD',
+      },
+      'purchase-a',
     );
   });
 

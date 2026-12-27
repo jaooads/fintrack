@@ -109,7 +109,6 @@ function PurchaseEditor({ purchase }: { purchase?: InstallmentPurchase }) {
           paymentMethod: value.paymentMethod,
           ...(purchase ? {} : { paidInstallments: Number(value.paidInstallments) }),
         },
-        paymentMethodOnly: paymentFieldsLocked,
       });
       navigate(`/installments/${saved.id}`);
     } catch (cause) {

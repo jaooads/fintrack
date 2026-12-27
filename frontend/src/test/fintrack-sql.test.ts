@@ -3,6 +3,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import schema from '../../../supabase/fintrack.sql?raw';
+import cardInvoice from '../../../supabase/fintrack-02-fatura.sql?raw';
 
 const ana = '00000000-0000-4000-8000-00000000000a';
 const bia = '00000000-0000-4000-8000-00000000000b';
@@ -66,6 +67,7 @@ beforeAll(async () => {
     insert into auth.users values ('${ana}'), ('${bia}');
   `);
   await db.exec(schema);
+  await db.exec(cardInvoice);
   await as(ana, 'select fintrack.initialize_account()');
   await as(bia, 'select fintrack.initialize_account()');
 }, 60_000);
@@ -155,6 +157,43 @@ describe('schema fintrack', () => {
     expect(await installments(ana, purchase)).toHaveLength(2);
     await as(ana, 'select fintrack.delete_purchase($1)', [purchase]);
     expect(await installments(ana, purchase)).toHaveLength(0);
+  });
+
+  it('não cria despesa para parcelas da fatura e registra o histórico pago', async () => {
+    const [{ id }] = await as<{ id: string }>(
+      ana,
+      `select fintrack.save_purchase(null, 'Celular', $1, 900, 3, '2026-01-10', 'CREDIT_CARD', 1) as id`,
+      [await category(ana)],
+    );
+    const [first, second] = await installments(ana, id);
+    expect(first.paid_at?.toISOString()).toBe('2026-01-10T15:00:00.000Z');
+    expect(second.paid_at).toBeNull();
+    await as(ana, 'select fintrack.set_installment_paid($1, true)', [second.id]);
+    expect((await installments(ana, id))[1].paid_at).not.toBeNull();
+    expect(
+      await as(ana, 'select 1 from fintrack.transactions where installment_id = $1', [second.id]),
+    ).toHaveLength(0);
+  });
+
+  it('corrige uma compra paga para a fatura, mas exige reabrir para voltar', async () => {
+    const id = await savePurchase(ana, null, 900, 3, '2026-05-10');
+    const [part] = await installments(ana, id);
+    await as(ana, 'select fintrack.set_installment_paid($1, true)', [part.id]);
+    const change = async (method: string) =>
+      as(ana, `select fintrack.save_purchase($1, 'Notebook', $2, 900, 3, '2026-05-10', $3)`, [
+        id,
+        await category(ana),
+        method,
+      ]);
+
+    await change('CREDIT_CARD');
+    expect(
+      await as(ana, 'select 1 from fintrack.transactions where installment_id = $1', [part.id]),
+    ).toHaveLength(0);
+    expect((await installments(ana, id))[0].paid_at).not.toBeNull();
+    await expect(change('DIRECT')).rejects.toThrow(/por fora da fatura/);
+    await as(ana, 'select fintrack.set_installment_paid($1, false)', [part.id]);
+    await change('DIRECT');
   });
 
   it('protege categorias em uso e recusa tipos incompatíveis', async () => {
