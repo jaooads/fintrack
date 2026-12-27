@@ -16,6 +16,9 @@ import { User } from '../../auth/entities/user.entity';
 import { Category } from '../../categories/entities/category.entity';
 import { Installment } from './installment.entity';
 
+export const INSTALLMENT_PAYMENT_METHODS = ['DIRECT', 'CREDIT_CARD'] as const;
+export type InstallmentPaymentMethod = (typeof INSTALLMENT_PAYMENT_METHODS)[number];
+
 @Entity({ name: 'installment_purchases' })
 @Check('ck_purchases_total', '"total_amount" > 0 AND "total_amount" >= "installment_count"')
 @Check('ck_purchases_count', '"installment_count" BETWEEN 1 AND 360')
@@ -42,6 +45,9 @@ export class InstallmentPurchase {
 
   @Column({ name: 'first_due_date', type: 'date' })
   firstDueDate!: string;
+
+  @Column({ name: 'payment_method', type: 'varchar', length: 16, default: 'DIRECT' })
+  paymentMethod!: InstallmentPaymentMethod;
 
   @CreateDateColumn({ name: 'created_at', type: 'datetime' })
   createdAt!: Date;

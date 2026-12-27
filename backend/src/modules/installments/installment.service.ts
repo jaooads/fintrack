@@ -1,4 +1,4 @@
-import { IsNull, type DataSource, type EntityManager } from 'typeorm';
+import { In, IsNull, type DataSource, type EntityManager } from 'typeorm';
 
 import { AppError } from '../../shared/errors/app-error';
 import { financialToday } from '../../shared/finance/financial-date';
@@ -37,9 +37,10 @@ export class InstallmentService {
   async create(userId: string, input: CreatePurchaseInput) {
     const id = await this.write(async (manager) => {
       await this.assertExpenseCategory(manager, userId, input.categoryId);
-      const purchase = manager.create(InstallmentPurchase, { ...input, userId });
+      const { paidInstallments, ...purchaseInput } = input;
+      const purchase = manager.create(InstallmentPurchase, { ...purchaseInput, userId });
       await manager.save(purchase);
-      await this.saveSchedule(manager, purchase);
+      await this.saveSchedule(manager, purchase, paidInstallments);
       return purchase.id;
     });
     return this.get(userId, id);
@@ -48,27 +49,59 @@ export class InstallmentService {
   async update(userId: string, id: string, input: UpdatePurchaseInput) {
     await this.write(async (manager) => {
       const purchase = await this.findPurchase(manager, userId, id);
-      this.assertNoPayments(purchase);
+      const hasPayments = purchase.installments.some((installment) => installment.paidAt);
+      const paymentMethodOnly = Object.keys(input).every((key) => key === 'paymentMethod');
+      if (hasPayments && !paymentMethodOnly) this.assertNoPayments(purchase);
+      if (
+        hasPayments &&
+        purchase.paymentMethod === 'CREDIT_CARD' &&
+        input.paymentMethod === 'DIRECT'
+      ) {
+        throw new AppError(
+          409,
+          'PAYMENT_METHOD_REQUIRES_REOPEN',
+          'Reabra as parcelas pagas antes de mudar para pagamento por fora da fatura.',
+        );
+      }
       const parsed = createPurchaseSchema.safeParse({
         description: input.description ?? purchase.description,
         categoryId: input.categoryId ?? purchase.categoryId,
         totalAmount: input.totalAmount ?? purchase.totalAmount,
         installmentCount: input.installmentCount ?? purchase.installmentCount,
         firstDueDate: input.firstDueDate ?? purchase.firstDueDate,
+        paymentMethod: input.paymentMethod ?? purchase.paymentMethod,
+        paidInstallments: 0,
       });
       if (!parsed.success) {
         throw new AppError(422, 'INVALID_PURCHASE', parsed.error.issues[0].message);
       }
-      await this.assertExpenseCategory(manager, userId, parsed.data.categoryId);
+      const purchaseData = {
+        description: parsed.data.description,
+        categoryId: parsed.data.categoryId,
+        totalAmount: parsed.data.totalAmount,
+        installmentCount: parsed.data.installmentCount,
+        firstDueDate: parsed.data.firstDueDate,
+        paymentMethod: parsed.data.paymentMethod,
+      };
+      await this.assertExpenseCategory(manager, userId, purchaseData.categoryId);
       const scheduleChanged =
-        parsed.data.totalAmount !== purchase.totalAmount ||
-        parsed.data.installmentCount !== purchase.installmentCount ||
-        parsed.data.firstDueDate !== purchase.firstDueDate;
+        purchaseData.totalAmount !== purchase.totalAmount ||
+        purchaseData.installmentCount !== purchase.installmentCount ||
+        purchaseData.firstDueDate !== purchase.firstDueDate;
+      if (purchase.paymentMethod === 'DIRECT' && purchaseData.paymentMethod === 'CREDIT_CARD') {
+        const installmentIds = purchase.installments.map((installment) => installment.id);
+        if (installmentIds.length > 0) {
+          await manager.delete(FinancialTransaction, {
+            userId,
+            installmentId: In(installmentIds),
+          });
+        }
+      }
       // Atualiza somente campos persistidos; relations carregadas não são salvas.
-      await manager.update(InstallmentPurchase, { id, userId }, parsed.data);
+      await manager.update(InstallmentPurchase, { id, userId }, purchaseData);
       if (scheduleChanged) {
         await manager.delete(Installment, { purchaseId: id });
-        await this.saveSchedule(manager, Object.assign(purchase, parsed.data));
+        await this.saveSchedule(manager, Object.assign(purchase, purchaseData));
       }
     });
     return this.get(userId, id);
@@ -87,19 +120,21 @@ export class InstallmentService {
       const installment = await this.findInstallment(manager, userId, id);
       // Repetir a mesma operação é seguro e não cria outra despesa.
       if (installment.paidAt) return installment.purchaseId;
-      await this.assertExpenseCategory(manager, userId, installment.purchase.categoryId);
       const now = new Date();
-      await manager.save(
-        manager.create(FinancialTransaction, {
-          userId,
-          categoryId: installment.purchase.categoryId,
-          installmentId: id,
-          description: `${installment.purchase.description} (${installment.number}/${installment.purchase.installmentCount})`,
-          type: 'EXPENSE',
-          amount: installment.amount,
-          date: financialToday(now),
-        }),
-      );
+      if (installment.purchase.paymentMethod === 'DIRECT') {
+        await this.assertExpenseCategory(manager, userId, installment.purchase.categoryId);
+        await manager.save(
+          manager.create(FinancialTransaction, {
+            userId,
+            categoryId: installment.purchase.categoryId,
+            installmentId: id,
+            description: `${installment.purchase.description} (${installment.number}/${installment.purchase.installmentCount})`,
+            type: 'EXPENSE',
+            amount: installment.amount,
+            date: financialToday(now),
+          }),
+        );
+      }
       await manager.update(Installment, { id, paidAt: IsNull() }, { paidAt: now });
       return installment.purchaseId;
     });
@@ -154,12 +189,23 @@ export class InstallmentService {
       throw new AppError(422, 'CATEGORY_TYPE_MISMATCH', 'Selecione uma categoria de despesa.');
   }
 
-  private async saveSchedule(manager: EntityManager, purchase: InstallmentPurchase) {
+  private async saveSchedule(
+    manager: EntityManager,
+    purchase: InstallmentPurchase,
+    paidInstallments = 0,
+  ) {
+    const historicalPaymentDate = paidInstallments > 0 ? new Date() : null;
     const installments = generateInstallments(
       purchase.totalAmount,
       purchase.installmentCount,
       purchase.firstDueDate,
-    ).map((item) => manager.create(Installment, { ...item, purchaseId: purchase.id }));
+    ).map((item) =>
+      manager.create(Installment, {
+        ...item,
+        purchaseId: purchase.id,
+        paidAt: item.number <= paidInstallments ? historicalPaymentDate : null,
+      }),
+    );
     await manager.save(installments);
   }
 

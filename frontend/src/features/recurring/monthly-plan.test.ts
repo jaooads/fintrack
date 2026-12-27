@@ -63,6 +63,31 @@ describe('planejamento mensal', () => {
     expect(result.variableExpenses.map((item) => item.id)).toEqual(['market']);
     expect(result.installments).toHaveLength(1);
   });
+
+  it('usa a fatura como despesa quando a parcela do cartão já foi paga', () => {
+    const cardPurchase = purchase('2026-10-20', 25_000);
+    cardPurchase.paymentMethod = 'CREDIT_CARD';
+    cardPurchase.installments[0].paidAt = new Date('2026-10-20T12:00:00Z').toISOString();
+    cardPurchase.installments[0].status = 'PAID';
+    const result = buildMonthlyPlan(
+      '2026-10',
+      {
+        startDate: '2026-10-01',
+        endDate: '2026-10-31',
+        projectionOnly: false,
+        expectedIncome: 0,
+        expectedExpense: 0,
+        expectedBalance: 0,
+        occurrences: [],
+      },
+      [transaction('invoice', 'EXPENSE', 25_000, null)],
+      [cardPurchase],
+    );
+
+    expect(result.variable).toBe(25_000);
+    expect(result.installmentTotal).toBe(0);
+    expect(result.expenses).toBe(25_000);
+  });
 });
 
 function transaction(
@@ -94,6 +119,7 @@ function purchase(dueDate: string, amount: number): InstallmentPurchase {
     totalAmount: amount,
     installmentCount: 1,
     firstDueDate: dueDate,
+    paymentMethod: 'DIRECT',
     installments: [{ id: dueDate, number: 1, amount, dueDate, paidAt: null, status: 'PENDING' }],
     paidCount: 0,
     remainingCount: 1,

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { financialDateSchema, monthlyDueDate } from '../../shared/finance/financial-date';
+import { INSTALLMENT_PAYMENT_METHODS } from './entities/installment-purchase.entity';
 
 const purchaseFields = {
   description: z.string().trim().min(2, 'Informe a descrição.').max(100),
@@ -8,24 +9,45 @@ const purchaseFields = {
   totalAmount: z.number().int().positive().max(9_000_000_000_000),
   installmentCount: z.number().int().min(1).max(360),
   firstDueDate: financialDateSchema,
+  paymentMethod: z.enum(INSTALLMENT_PAYMENT_METHODS, {
+    error: 'Informe como as parcelas são pagas.',
+  }),
 };
 
+function validatePurchaseSchedule(
+  input: { totalAmount: number; installmentCount: number; firstDueDate: string },
+  context: z.RefinementCtx,
+) {
+  if (input.totalAmount < input.installmentCount) {
+    context.addIssue({
+      code: 'custom',
+      path: ['totalAmount'],
+      message: 'Cada parcela deve ter pelo menos um centavo.',
+    });
+  }
+  if (monthlyDueDate(input.firstDueDate, input.installmentCount - 1).length !== 10) {
+    context.addIssue({
+      code: 'custom',
+      path: ['firstDueDate'],
+      message: 'A última parcela deve vencer até 9999.',
+    });
+  }
+}
+
 export const createPurchaseSchema = z
-  .object(purchaseFields)
+  .object({
+    ...purchaseFields,
+    paymentMethod: purchaseFields.paymentMethod.default('DIRECT'),
+    paidInstallments: z.number().int().min(0).max(360).default(0),
+  })
   .strict()
   .superRefine((input, context) => {
-    if (input.totalAmount < input.installmentCount) {
+    validatePurchaseSchedule(input, context);
+    if (input.paidInstallments > input.installmentCount) {
       context.addIssue({
         code: 'custom',
-        path: ['totalAmount'],
-        message: 'Cada parcela deve ter pelo menos um centavo.',
-      });
-    }
-    if (monthlyDueDate(input.firstDueDate, input.installmentCount - 1).length !== 10) {
-      context.addIssue({
-        code: 'custom',
-        path: ['firstDueDate'],
-        message: 'A última parcela deve vencer até 9999.',
+        path: ['paidInstallments'],
+        message: 'As parcelas pagas não podem superar o total de parcelas.',
       });
     }
   });

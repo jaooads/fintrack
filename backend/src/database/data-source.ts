@@ -18,6 +18,7 @@ import { InitialAuth1792270000000 } from './migrations/1792270000000-initial-aut
 import { CategoriesAndTransactions1792271000000 } from './migrations/1792271000000-categories-and-transactions';
 import { Installments1792272000000 } from './migrations/1792272000000-installments';
 import { RecurringTransactions1792273000000 } from './migrations/1792273000000-recurring-transactions';
+import { InstallmentPaymentMethod1792274000000 } from './migrations/1792274000000-installment-payment-method';
 
 export function createDataSource(databasePath: string) {
   if (databasePath !== ':memory:') {
@@ -46,6 +47,7 @@ export function createDataSource(databasePath: string) {
       CategoriesAndTransactions1792271000000,
       Installments1792272000000,
       RecurringTransactions1792273000000,
+      InstallmentPaymentMethod1792274000000,
     ],
     prepareDatabase(database) {
       database.pragma('foreign_keys = ON');

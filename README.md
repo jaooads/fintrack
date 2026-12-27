@@ -52,7 +52,8 @@ de e-mail, o SMTP e a exigência de confirmar o e-mail. Os dados do FinTrack nã
 
 ## Configurando o Supabase
 
-1. **SQL Editor:** execute o conteúdo de `supabase/fintrack.sql` uma única vez.
+1. **SQL Editor:** execute `supabase/fintrack.sql` e depois `supabase/fintrack-02-fatura.sql`,
+   uma única vez cada.
 2. **Project Settings → Data API → Exposed schemas:** acrescente `fintrack`, sem remover os
    schemas que já estão na lista.
 3. **Authentication → URL Configuration → Redirect URLs:** acrescente
@@ -98,7 +99,7 @@ npm run format:check
 npm test
 ```
 
-Os testes executam `supabase/fintrack.sql` em um PostgreSQL embutido (PGlite), sem acessar o
+Os testes executam os scripts de `supabase/` em um PostgreSQL embutido (PGlite), sem acessar o
 Supabase real.
 
 Valores monetários são persistidos como centavos inteiros. A data de um lançamento é uma
@@ -113,10 +114,11 @@ contas fixas, gastos variáveis e parcelas. **Ainda comprometido** mostra contas
 parcelas do mês que ainda não foram pagas. **Guardado** corresponde às despesas da categoria
 `Investimentos`.
 
-Uma parcela paga entra pela despesa criada no dia do pagamento. Uma parcela ainda pendente
-entra pelo vencimento; as duas fontes nunca são somadas para a mesma parcela. O resumo também
-mostra despesas por categoria, até oito compromissos do mês, saldo restante dos parcelamentos
-e os cinco lançamentos mais recentes.
+Uma parcela paga por fora da fatura entra pela despesa criada no dia do pagamento. Uma parcela
+do cartão paga fica apenas no acompanhamento, porque a saída entra pelo lançamento da fatura.
+Uma parcela ainda pendente entra pelo vencimento. Essas fontes não são somadas para a mesma
+parcela. O resumo também mostra despesas por categoria, até oito compromissos do mês, saldo
+restante dos parcelamentos e os cinco lançamentos mais recentes.
 
 ## Regras da projeção financeira
 
@@ -137,8 +139,14 @@ um item mensal, parcelamento ou pagamento invalida a projeção exibida e força
 ## Regras dos parcelamentos
 
 Uma compra possui descrição, categoria de despesa, valor total em centavos, quantidade de
-parcelas (1 a 360) e primeiro vencimento. Cada parcela deve ter ao menos um centavo.
-Compra e parcelas são criadas na mesma transação do banco.
+parcelas (1 a 360), primeiro vencimento e forma de pagamento. `DIRECT` representa uma parcela
+paga por fora da fatura; `CREDIT_CARD` representa uma parcela já contabilizada no lançamento
+da fatura do cartão. Cada parcela deve ter ao menos um centavo. Compra e parcelas são criadas
+na mesma transação do banco.
+
+No primeiro cadastro, `paidInstallments` pode informar quantas parcelas iniciais já foram
+quitadas. Elas entram como histórico pago, sem gerar despesas retroativas nem concentrar
+pagamentos antigos no mês atual. O valor deve ficar entre zero e a quantidade total de parcelas.
 
 O valor base é a divisão inteira do total pela quantidade. Cada centavo excedente é
 adicionado às primeiras parcelas: R$ 100,00 em três vezes gera R$ 33,34, R$ 33,33 e
@@ -154,17 +162,19 @@ de atualização diária. Pago, restante, próxima parcela e percentual também 
 O último vencimento representa o término previsto do cronograma, e não uma garantia de
 quitação quando há parcelas em atraso.
 
-O pagamento cria exatamente uma despesa vinculada, na data financeira atual, e registra
-`paidAt` como timestamp UTC. Reabrir a parcela remove essa despesa. As duas operações são
-atômicas e idempotentes. O dashboard contabiliza a despesa do pagamento, sem somar a mesma
-parcela novamente. Parcelas pendentes continuam visíveis no módulo de parcelamentos e nos
-compromissos do mês.
+Em `DIRECT`, o pagamento cria exatamente uma despesa vinculada na data financeira atual; ao
+reabrir, essa despesa é removida. Em `CREDIT_CARD`, pagar e reabrir alteram somente o status da
+parcela, pois a saída financeira pertence ao lançamento manual da fatura. Nos dois casos,
+`paidAt` é um timestamp UTC e as operações são atômicas e idempotentes. Parcelas pendentes
+continuam visíveis no módulo de parcelamentos, no planejamento e nas projeções.
 
-Despesas vinculadas são gerenciadas pela parcela, sem edição ou exclusão manual no CRUD
-de lançamentos. Compras com pagamentos não podem ser editadas nem excluídas até que as
-parcelas pagas sejam reabertas. Categorias vinculadas a compras não podem ser excluídas ou
-ter seu tipo alterado. Alterar total, quantidade ou primeiro vencimento de uma compra sem
-pagamentos regenera seu cronograma.
+Despesas vinculadas são gerenciadas pela parcela, sem edição ou exclusão manual no CRUD de
+lançamentos. Uma compra paga em `DIRECT` pode ser corrigida para `CREDIT_CARD`; nessa mudança,
+somente as despesas automáticas das parcelas são removidas e a fatura manual é preservada.
+O caminho inverso exige reabrir primeiro as parcelas. Os demais dados de compras com pagamentos
+não podem ser editados, nem a compra pode ser excluída, até que as parcelas sejam reabertas.
+Categorias vinculadas a compras não podem ser excluídas ou ter seu tipo alterado. Alterar total,
+quantidade ou primeiro vencimento de uma compra sem pagamentos regenera seu cronograma.
 
 Para testar na
 interface: **Parcelamentos → Novo parcelamento → Ver parcelas → Marcar paga → Reabrir**.

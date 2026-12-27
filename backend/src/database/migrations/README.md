@@ -17,5 +17,9 @@ A quarta migration adiciona `recurring_transactions`, com vigência, dia do mês
 valor em centavos, ativação e opção de projeção. Ela não cria ocorrências futuras nem
 modifica lançamentos existentes. Seu `down` remove somente as regras de recorrência.
 
+A quinta migration adiciona a forma de pagamento da compra parcelada. Registros existentes
+ficam como `DIRECT`, preservando o comportamento anterior. Compras em `CREDIT_CARD` são
+acompanhadas pelas parcelas, mas têm sua despesa contabilizada pelo lançamento da fatura.
+
 O projeto usa `synchronize: false` para que toda alteração de schema seja explícita e
 versionada.

@@ -36,7 +36,11 @@ export function buildMonthlyPlan(
   );
   const installments = purchases.flatMap((purchase) =>
     purchase.installments
-      .filter((installment) => installment.dueDate.startsWith(`${month}-`))
+      .filter(
+        (installment) =>
+          installment.dueDate.startsWith(`${month}-`) &&
+          (purchase.paymentMethod === 'DIRECT' || !installment.paidAt),
+      )
       .map((installment) => ({
         ...installment,
         purchaseId: purchase.id,

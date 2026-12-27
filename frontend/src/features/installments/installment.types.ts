@@ -17,6 +17,7 @@ export type InstallmentPurchase = {
   totalAmount: number;
   installmentCount: number;
   firstDueDate: string;
+  paymentMethod: 'DIRECT' | 'CREDIT_CARD';
   installments: Installment[];
   paidCount: number;
   remainingCount: number;
@@ -34,4 +35,6 @@ export type PurchaseInput = {
   totalAmount: number;
   installmentCount: number;
   firstDueDate: string;
+  paymentMethod: 'DIRECT' | 'CREDIT_CARD';
+  paidInstallments?: number;
 };
